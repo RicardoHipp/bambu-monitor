@@ -47,10 +47,9 @@ Die Oberfläche und die Kommentare im Code sind auf Deutsch.
 - Die Kamera zeigt ihr Bild immer nur einem Zuschauer. Schaut gerade Bambu Studio oder die Handy-App zu, bleibt das
   Bild hier schwarz.
 - Für die Zeitraffer: Der Drucker muss sie auf dem Speichermedium ablegen (USB-Stick), nicht im internen Speicher.
-  An Videos im internen Speicher kommt das Programm nicht heran. Am H3C wird das bei jedem Druck gewählt: in Bambu
-  Studio im Fenster „Druckauftrag senden“ über das Symbol neben „Zeitraffer“ (nur sichtbar, wenn ein Stick steckt)
-  oder in der Handy-App. Eine dauerhafte Einstellung dafür ist am H3C nicht bekannt; wie es bei anderen Modellen
-  ist, ist nicht geprüft.
+  An Videos im internen Speicher kommt das Programm nicht heran. Am H3C stellt man das in Bambu Studio um: im
+  Fenster „Druckauftrag senden“ über das Symbol neben „Zeitraffer“ (nur sichtbar, wenn ein Stick steckt). Bambu
+  Studio merkt sich die Wahl für die folgenden Drucke. Wie es bei anderen Modellen ist, ist nicht geprüft.
 
 ## Installation
 

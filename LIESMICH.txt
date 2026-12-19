@@ -41,9 +41,9 @@ Was der Drucker braucht
 - Die Kamera zeigt ihr Bild immer nur einem Zuschauer. Schaut gerade Bambu Studio oder die Handy-App zu, bleibt das
   Bild im Programm schwarz.
 - Für die Zeitraffer (Knopf "Zeitraffer" oben beim Drucker): Der Drucker muss sie auf dem Speichermedium ablegen,
-  nicht im internen Speicher; an die internen kommt das Programm nicht heran. Am H3C wird das bei jedem Druck gewählt:
-  in Bambu Studio im Fenster "Druckauftrag senden" über das Symbol neben "Zeitraffer" (nur sichtbar, wenn ein Stick
-  steckt) oder in der Handy-App.
+  nicht im internen Speicher; an die internen kommt das Programm nicht heran. Am H3C stellt man das in Bambu Studio
+  um: im Fenster "Druckauftrag senden" über das Symbol neben "Zeitraffer" (nur sichtbar, wenn ein Stick steckt).
+  Bambu Studio merkt sich die Wahl für die folgenden Drucke.
 
 
 Bedienung
