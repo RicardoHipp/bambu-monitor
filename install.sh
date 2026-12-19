@@ -58,7 +58,7 @@ if [ -d "${INSTALL_DIR}/.git" ]; then
   chown -R "${SERVICE_USER}:" "${INSTALL_DIR}"
   before="$(as_service_user git -C "${INSTALL_DIR}" rev-parse --short HEAD)"
   as_service_user git -C "${INSTALL_DIR}" pull --ff-only --quiet \
-    || fail "Aktualisieren nicht möglich. Wurden Dateien in ${INSTALL_DIR} von Hand geändert? Dort \"git status\" zeigt, welche."
+    || fail "Aktualisieren nicht möglich, die Meldung von Git steht direkt darüber. Häufige Gründe: keine Verbindung zur Quelle, oder Dateien in ${INSTALL_DIR} wurden von Hand geändert (zeigt: runuser -u ${SERVICE_USER} -- git -C ${INSTALL_DIR} status)."
   after="$(as_service_user git -C "${INSTALL_DIR}" rev-parse --short HEAD)"
   if [ "${before}" = "${after}" ]; then echo "ist bereits aktuell (${after})"; else echo "von ${before} auf ${after}"; fi
 elif [ -e "${INSTALL_DIR}" ] && [ -n "$(ls -A "${INSTALL_DIR}" 2>/dev/null)" ]; then

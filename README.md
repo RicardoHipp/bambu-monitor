@@ -128,10 +128,11 @@ des Servers zeigt `hostname -I`.
 **Aktualisieren**
 
 ```
-cd /opt/bambu-monitor
-sudo -u bambu git pull
+runuser -u bambu -- git -C /opt/bambu-monitor pull
 systemctl restart bambu-monitor
 ```
+
+Git läuft dabei als Benutzer `bambu`, weil ihm der Ordner gehört; als `root` verweigert Git die Arbeit darin.
 
 Ein Neustart mitten im Druck unterbricht die Aufzeichnung dieses Drucks kurz; der Druck selbst läuft ungestört weiter.
 
