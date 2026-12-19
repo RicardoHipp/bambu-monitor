@@ -64,8 +64,31 @@ Es gibt zwei Wege. Beide zeigen dieselbe Seite und können dasselbe.
 
 ### Server unter Linux
 
-Beschrieben für Debian, Ubuntu und Raspberry Pi OS; so läuft es bei der Entwicklung (Debian 12, Python 3.11).
-Die Befehle als `root` ausführen oder `sudo` davorsetzen.
+Für Debian, Ubuntu und Raspberry Pi OS. Geprüft auf einem frischen Debian 12 (Python 3.11).
+
+#### Mit dem Installationsskript
+
+Ein Befehl richtet alles ein: Systempakete, einen eigenen Benutzer für den Dienst, den Quelltext unter
+`/opt/bambu-monitor`, die Python-Umgebung und den Dienst. Am Ende nennt das Skript die Adresse der Seite.
+
+```
+curl -fsSL https://raw.githubusercontent.com/RicardoHipp/bambu-monitor/main/install.sh | sudo bash
+```
+
+Wer ein Skript aus dem Netz nicht ungesehen als `root` ausführen will, lädt es zuerst herunter und liest es:
+
+```
+curl -fsSLO https://raw.githubusercontent.com/RicardoHipp/bambu-monitor/main/install.sh
+less install.sh
+sudo bash install.sh
+```
+
+**Aktualisieren:** dasselbe Skript noch einmal ausführen, es liegt auch unter `/opt/bambu-monitor/install.sh`.
+Zugang, Gelerntes, Archiv und Protokoll bleiben dabei erhalten.
+
+#### Von Hand
+
+Dieselben Schritte einzeln. Die Befehle als `root` ausführen oder `sudo` davorsetzen.
 
 **1. Voraussetzungen installieren**
 
