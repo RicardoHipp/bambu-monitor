@@ -33,8 +33,8 @@ der Bambu-Cloud verbunden, ein Umstellen auf den LAN-Modus ist nicht nötig.
 
 Entwickelt und geprüft an einem **Bambu Lab H3C**. Für andere Modelle (A1, P1, P2S, X1, H2) sind Anpassungen
 eingebaut, die nur nach fremdem Quelltext entstanden und an keinem solchen Gerät ausprobiert sind; sie sind im Code
-mit `UNGETESTET` markiert. Rückmeldungen dazu sind willkommen. Die Diagnosedatei (Knopf oben rechts auf der Seite)
-sammelt dafür Protokoll und Druckerdaten, ohne Seriennummern, Adressen und Zugangsdaten.
+mit `UNGETESTET` markiert. Rückmeldungen dazu sind willkommen, am besten mit einer Diagnosedatei: siehe
+[Wenn etwas nicht funktioniert](#wenn-etwas-nicht-funktioniert).
 
 Die Oberfläche und die Kommentare im Code sind auf Deutsch.
 
@@ -206,6 +206,31 @@ Beim ersten Aufruf führt die Seite durch die Einrichtung. Zwei Wege:
   Netzwerkeinstellungen. Dieser Weg kommt ganz ohne Bambu-Konto aus.
 
 Die Seite hat keine eigene Anmeldung. Sie ist für das Heimnetz gedacht und gehört nicht offen ins Internet.
+
+## Wenn etwas nicht funktioniert
+
+Das Programm kann eine **Diagnosedatei** erstellen, mit der sich ein Fehler auch ohne Zugriff auf deinen Drucker
+nachvollziehen lässt. Das hilft besonders bei anderen Modellen als dem H3C, weil dort noch nichts ausprobiert ist.
+
+**So geht es:** oben rechts auf der Seite auf „Diagnosedatei“ klicken. Der Browser lädt eine ZIP-Datei herunter
+(`BambuMonitor-Diagnose-<Datum>-<Uhrzeit>.zip`). In der Windows-App geht es auch über das Symbol im Infobereich:
+Rechtsklick, „Diagnosedatei erstellen“.
+
+**Was darin steht:**
+
+- das Protokoll des Programms
+- der Zustand, wie ihn die Seite gerade zeigt
+- die Rohdaten, die der Drucker meldet
+- die Dateiliste vom Speicher des Druckers (damit sich klären lässt, wo dieses Modell die Druckdatei ablegt)
+- Version von Programm, Python und Betriebssystem
+
+**Was nicht darin steht:** Seriennummern, Netzadressen, Kontonamen und Zugangsdaten sind durch `***` ersetzt.
+Lesbar bleiben die **Namen deiner Druckaufträge**. Wer das nicht möchte, sieht die Datei vor dem Weitergeben durch;
+es sind einfache Textdateien.
+
+**Wohin damit:** ein [Issue anlegen](https://github.com/RicardoHipp/bambu-monitor/issues/new), kurz beschreiben, was
+nicht geht und welches Druckermodell es ist, und die ZIP-Datei anhängen. Issues sind öffentlich, die angehängte
+Datei kann also jeder lesen.
 
 ## Wo die Daten liegen
 
