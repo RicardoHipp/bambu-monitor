@@ -1,0 +1,22 @@
+# Lokale Daten
+data/
+archive/
+logs/
+*.log
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Gebaute App
+build/
+dist/
+
+# Arbeitsdateien
+*.alt
+*.teil
+BambuMonitor-Diagnose-*.zip
+.vscode/
+.idea/
+Thumbs.db

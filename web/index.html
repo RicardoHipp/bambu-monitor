@@ -1,0 +1,1790 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bambu Monitor</title>
+<style>
+  :root { --bg:#000; --card:#1c1c1e; --well:#2c2c2e; --well2:#3a3a3c; --line:#38383a; --line2:#48484a; --text:#f5f5f7; --dim:#98989d;
+          --accent:#30d158; --warn:#ff9f0a; --link:#4da3ff; --rc:20px; --rk:12px; }
+  * { box-sizing:border-box; }
+  html { scrollbar-gutter:stable; }      /* Rollbalken kommt und geht, ohne dass sich die Breite ändert */
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Segoe UI", system-ui, sans-serif; }
+  a { color:var(--link); text-decoration:none; } a:hover { color:#8cc4ff; }
+  main { max-width:1100px; margin:0 auto; padding:0 24px 48px; }
+  header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 16px; padding:18px 0 14px; }
+  h1 { display:flex; align-items:center; gap:12px; font-size:22px; font-weight:600; letter-spacing:-.01em; margin:0; }
+  h1 svg { flex:none; stroke:var(--accent); }
+  #conn { display:flex; flex-wrap:wrap; align-items:center; gap:4px 20px; color:var(--dim); font-size:14px; }
+  #conn .acct { display:inline-flex; align-items:center; gap:8px; }
+  #conn .acct i { width:8px; height:8px; border-radius:50%; background:var(--dim); } #conn .acct i.ok { background:var(--accent); }
+  /* ---- Bausteine, die überall gleich aussehen: Karte, Abschnittstitel, Knopf, Eingabefeld */
+  .top, .panel, .viewcard, .fold, .more, .card { background:var(--card); border-radius:var(--rc); padding:18px 20px; min-width:0; }
+  h5, .more h3, .card h3, .fold > summary { margin:0 0 14px; font-size:17px; font-weight:600; letter-spacing:-.01em; color:var(--text); display:flex; align-items:center; gap:10px; }
+  h6 { margin:18px 0 12px; font-size:13px; font-weight:600; color:var(--dim); }
+  button { background:var(--accent); color:#00210a; border:0; border-radius:var(--rk); min-height:44px; padding:0 18px; font:inherit; font-size:14px; font-weight:600; cursor:pointer; }
+  button.off, button.sec { background:var(--well2); color:var(--text); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  input { background:var(--well); color:var(--text); border:0; border-radius:var(--rk); min-height:44px; padding:0 14px; font:inherit; min-width:0; }
+  input::placeholder { color:#8e8e93; }
+  .chip { font-size:12px; font-weight:600; letter-spacing:0; padding:2px 10px; border-radius:99px; background:var(--well2); color:var(--text); }
+  .hint { color:var(--dim); font-size:13px; }
+  /* Unterseite Zeitraffer: Kacheln mit Vorschaubild, darunter Auftrag, Zeitpunkt und die beiden Knöpfe */
+  a.lightBtn { text-decoration:none; }
+  #timelapsePage:not([hidden]) { display:flex; flex-direction:column; gap:16px; }
+  .timelapseHead { display:flex; align-items:center; gap:14px; flex-wrap:wrap; } .timelapseHead h2 { margin:0; font-size:18px; }
+  #timelapseMessage:empty { display:none; } #timelapseMessage { margin:0; }
+  #timelapseList { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:16px; }
+  .timelapseCard { background:var(--card); border-radius:var(--rc); overflow:hidden; display:flex; flex-direction:column; }
+  .timelapseThumb { display:block; width:100%; aspect-ratio:1/1; object-fit:cover; background:var(--well); border:0; padding:0; border-radius:0; min-height:0; cursor:pointer; }
+  .timelapseThumb img { display:block; width:100%; height:100%; object-fit:cover; }
+  .timelapseInfo { padding:14px 16px 16px; display:flex; flex-direction:column; gap:4px; }
+  .timelapseInfo b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .timelapseActions { display:flex; gap:8px; margin-top:10px; } .timelapseActions > * { flex:1; }
+  .timelapseActions a { display:inline-flex; align-items:center; justify-content:center; min-height:44px; border-radius:var(--rk); background:var(--well2); color:var(--text); text-decoration:none; font-size:14px; font-weight:600; }
+  #timelapsePlayer { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:var(--rc); padding:16px; max-width:min(92vw, 900px); width:100%; }
+  #timelapsePlayer::backdrop { background:rgba(0,0,0,.75); }
+  .timelapsePlayerHead { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }
+  #timelapsePlayer video { display:block; width:100%; max-height:76vh; background:#000; border-radius:10px; }
+  .none { margin:0; color:var(--dim); font-size:13px; }
+  .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+  .dot { width:14px; height:14px; border-radius:50%; border:1px solid #fff3; }
+  .sw { display:inline-block; width:12px; height:12px; border-radius:50%; border:1px solid #fff3; vertical-align:-1px; margin-right:6px; }
+  /* ---- Druckerkarte: schmal alles untereinander */
+  .printer { display:flex; flex-direction:column; gap:16px; margin-bottom:32px; }
+  .info { display:contents; }
+  .top { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; padding:16px 20px; }
+  .name { font-size:20px; font-weight:600; letter-spacing:-.02em; }
+  .model { color:var(--dim); }
+  .badge { padding:3px 12px; border-radius:99px; font-size:13px; font-weight:600; background:var(--well2); }
+  .badge.run { background:var(--accent); color:#00210a; }
+  .badge.warn { background:var(--warn); color:#2a1c00; }
+  /* Licht im Kopfstreifen als Schalter: kleiner Knopf mit Punkt (gelb = an) */
+  .lightBtn { display:inline-flex; align-items:center; gap:6px; min-height:0; padding:3px 10px; border-radius:99px; font:inherit; font-size:12px;
+              background:var(--well); color:var(--text); border:1px solid var(--line); cursor:pointer; vertical-align:middle; }
+  .lightBtn i { width:8px; height:8px; border-radius:50%; background:var(--dim); }
+  .lightBtn.on i { background:#ffd60a; box-shadow:0 0 6px #ffd60a; }
+  .lightBtn:hover { border-color:var(--dim); } .lightBtn:disabled { opacity:.6; cursor:default; }
+  .top .meta .warn { color:#e0a030; font-weight:600; }
+  .top .meta { margin-left:auto; color:var(--dim); font-size:13px; text-align:right; }
+  .side { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:16px; align-items:start; min-width:0; }
+  .lcol { display:flex; flex-direction:column; gap:16px; min-width:0; }
+  /* Auftrag */
+  .p-job h5 { margin-bottom:6px; }
+  .job { font-weight:600; overflow-wrap:anywhere; }
+  .prog { display:flex; align-items:baseline; gap:14px; margin-top:14px; }
+  .prog .pct { font-size:44px; font-weight:600; letter-spacing:-.02em; line-height:1; font-variant-numeric:tabular-nums; }
+  .prog .prest { font-size:13px; color:var(--dim); } .prog .prest b { color:var(--text); font-weight:600; }
+  .bar { height:10px; margin-top:12px; background:var(--line); border-radius:99px; overflow:hidden; }
+  .bar > div { height:100%; background:var(--accent); border-radius:99px; width:0; transition:width .6s; }
+  /* festes Raster: zwei Spalten, jede Angabe hat ihren Platz und bleibt einzeilig, damit nichts rutscht */
+  .pfacts { display:grid; grid-template-columns:1fr 1fr; gap:4px 20px; margin-top:10px; font-size:13px; color:var(--dim); }
+  .pfacts span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  .pfacts b { color:var(--text); font-weight:600; font-variant-numeric:tabular-nums; }
+  .jobSlot { min-height:150px; }      /* so hoch wie die Vorbereitungsliste, der höchste Inhalt an dieser Stelle */
+  .steps { margin-top:16px; padding-top:14px; border-top:1px solid var(--line); }
+  .stage { margin:0 0 8px; } .stage .lbl { color:var(--dim); font-size:13px; }
+  .steps .stage:last-child { margin-bottom:0; }
+  /* Laufendes Feld der Vorbereitungsschritte: drei Zeilen hoch, die mittlere ist der aktuelle Schritt */
+  .wheel { height:90px; overflow:hidden; border-radius:var(--rk); background:var(--well); position:relative;
+           -webkit-mask-image:linear-gradient(to bottom, rgba(0,0,0,.35) 0, #000 26%, #000 74%, rgba(0,0,0,.35) 100%); mask-image:linear-gradient(to bottom, rgba(0,0,0,.35) 0, #000 26%, #000 74%, rgba(0,0,0,.35) 100%); }
+  .wheel::after { content:""; position:absolute; left:6px; right:6px; top:30px; height:30px; border:1px solid var(--accent); border-radius:9px; pointer-events:none; }
+  .wheel ol { list-style:none; margin:0; padding:0; transition:transform .6s cubic-bezier(.3,.7,.2,1); will-change:transform; }
+  .wheel li { height:30px; line-height:30px; padding:0 16px; font-size:14px; font-weight:600; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+              transition:opacity .6s, filter .6s, transform .6s; transform-origin:left center; }
+  .wheel li.near { opacity:.62; filter:blur(.5px); font-weight:400; transform:scale(.94); }
+  .wheel li.far { opacity:.15; filter:blur(1.5px); font-weight:400; transform:scale(.9); }
+  @media (prefers-reduced-motion: reduce) { .wheel ol, .wheel li { transition:none; } }
+  /* ---- Ringanzeigen: Temperaturen (voller Ring = Höchstwert, heller Strich = Ziel) und Lüfter (voller Ring = 100 %) */
+  .rings { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:18px 12px; }
+  .rings.fans { grid-template-columns:repeat(auto-fit, minmax(104px, 1fr)); }
+  .ring { display:flex; flex-direction:column; align-items:center; text-align:center; gap:2px; min-width:0; }
+  .ring .rg { position:relative; width:88px; height:88px; margin-bottom:8px; }
+  .rings.fans .rg { width:72px; height:72px; }
+  .ring .rg > svg:first-child { display:block; width:100%; height:100%; transform:rotate(-90deg); fill:none; stroke-width:8; }
+  .rings.fans .rg > svg:first-child { stroke-width:6; }
+  .ring .tr { stroke:var(--line); } .ring .fl { stroke:#636366; stroke-linecap:round; }
+  .ring .fl.ok { stroke:var(--accent); } .ring .fl.heat { stroke:var(--warn); }
+  .ring .tk { stroke:var(--text); stroke-width:12; }
+  .ring .rg > b { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:22px; font-weight:600; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+  .rings.fans .rg > b { font-size:17px; }
+  .ring .fan { position:absolute; left:19px; top:19px; width:34px; height:34px; fill:var(--dim); }
+  .ring .fan circle { fill:var(--card); stroke:var(--dim); stroke-width:1.5; }
+  .ring .fan.on { fill:var(--text); animation:fanspin 1s linear infinite; } .ring .fan.on circle { stroke:var(--text); }
+  @keyframes fanspin { to { transform:rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .ring .fan.on { animation:none; } }
+  .ring .rl { font-size:14px; font-weight:500; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ring .rc { font-size:12px; color:var(--dim); font-variant-numeric:tabular-nums; }
+  .ring .rc.heat { color:var(--warn); } .rings.fans .rc { font-size:13px; } .rings.fans .rc.on { color:var(--text); }
+  /* Filament */
+  .loaded { display:flex; align-items:center; gap:8px; font-size:14px; margin-bottom:6px; }
+  .loaded .lbl2 { color:var(--dim); min-width:88px; } .loaded i { font-style:normal; color:var(--dim); font-size:13px; } .loaded b { font-weight:600; }
+  .trays { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:8px; margin:14px 0 0; }
+  .tray { display:flex; align-items:center; gap:8px; min-width:0; height:36px; background:var(--well); border:1px solid var(--line); border-radius:var(--rk); padding:0 10px; font-size:13px; }
+  .tray.on { border-color:var(--accent); }
+  .tray .dot { flex:none; } .tray .tn { flex:none; color:var(--dim); font-variant-numeric:tabular-nums; }
+  .tray .ty { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }      /* langer Name wird abgeschnitten (voll im Tooltip) */
+  .tray i { flex:none; font-style:normal; color:var(--dim); font-variant-numeric:tabular-nums; }
+  /* mit Düsentemperatur je Fach braucht ein Fach mehr Platz: dann zwei nebeneinander */
+  .trays.withNoz { grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); }
+  .tray .nt { min-width:46px; text-align:right; padding-left:8px; border-left:1px solid var(--line); color:var(--text); }
+  .tray .nt.warm { color:#e0a030; } .tray .nt.heat { color:#ff6a3d; font-weight:600; }
+  .tray.empty { border:1px dashed var(--line2); } .tray.empty .ty { color:var(--dim); } .tray.empty .dot { background:transparent; border:1px dashed var(--dim); }
+  .hum { font-size:13px; color:var(--dim); margin-top:12px; } .hum b { color:var(--text); font-weight:600; } .hum i { font-style:normal; }
+  /* ---- Ansicht: Bedienleiste, Hinweiszeile, 3D-Ansicht bzw. Kamerabild in einer Karte */
+  .viewcard { padding:16px; display:flex; flex-direction:column; gap:12px; }
+  .vbar { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+  .prog .prest { display:grid; gap:2px; } .prestMain, .prestOther { white-space:nowrap; }
+  .prestOther { color:var(--dim); font-size:12px; }
+  .presult { margin-top:12px; padding-top:12px; border-top:1px solid var(--line); font-size:13px; }
+  .presult .lbl { color:var(--dim); margin-bottom:6px; }
+  .presult .row { display:flex; align-items:baseline; gap:8px; padding:2px 0; } .presult .row span { color:var(--dim); min-width:125px; }
+  .presult .row b { font-variant-numeric:tabular-nums; } .presult i { font-style:normal; font-weight:400; color:var(--dim); font-size:12px; }
+  .vbar:empty { display:none; }       /* nur belegt, wenn es keine 3D-Ansicht gibt: dann sitzt hier der Kamera-Knopf */
+  /* Auswahl der Darstellung: unten rechts in der 3D-Ansicht, im Stil der Blickwinkel-Knöpfe oben links */
+  /* Gleich groß wie der Kamera-Knopf gegenüber (44 px hoch, 200 px breit); links ein Würfel als Symbol, rechts der Pfeil. */
+  .modeSelect { position:absolute; right:10px; bottom:10px; z-index:3; box-sizing:border-box; width:200px; height:44px; padding:0 30px 0 40px; border-radius:var(--rk); border:1px solid rgba(255,255,255,.22);
+    background:rgba(28,28,30,.82) no-repeat;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='1.7' stroke-linejoin='round'%3E%3Cpath d='M12 3l8 4.5v9L12 21l-8-4.5v-9z'/%3E%3Cpath d='M4 7.5l8 4.5 8-4.5M12 12v9'/%3E%3C/svg%3E"),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-position:left 12px center, right 12px center; background-size:19px, 11px;
+    color:var(--text); font:inherit; font-size:14px; font-weight:600; appearance:none; -webkit-appearance:none; cursor:pointer; color-scheme:dark; box-shadow:0 4px 14px rgba(0,0,0,.5); }
+  .modeSelect:hover { background-color:rgba(58,58,60,.95); border-color:rgba(255,255,255,.45); }
+  .modeSelect option { background:#1c1c1e; color:#fff; }
+  .vstage.swapped .modeSelect { display:none; }
+  .vbar .camBtn { margin-left:auto; display:inline-flex; align-items:center; gap:8px; }
+  .camBtn .live { width:8px; height:8px; border-radius:50%; background:currentColor; opacity:.55; }
+  .camBtn.off .live { background:#ff453a; opacity:1; animation:livePulse 1.6s ease-in-out infinite; }
+  @keyframes livePulse { 50% { opacity:.35; } }
+  @media (prefers-reduced-motion: reduce) { .camBtn.off .live { animation:none; } }
+  .printer:has(.v3[hidden]) .fold { display:none; }             /* Schätzung und Erklärung gehören zur 3D-Ansicht */
+  .vstat { display:flex; flex-wrap:wrap; gap:2px 14px; font-size:13px; color:var(--dim); }
+  .vstat:not(:has(span:not(:empty))) { display:none; }
+  .v3note { color:var(--dim); font-size:13px; }
+  /* Lademeldung der 3D-Ansicht: groß und mit Fortschrittsbalken, solange die Druckdatei geholt und berechnet wird */
+  .v3note.loading { flex:1 1 100%; display:flex; flex-direction:column; align-items:center; gap:10px; padding:38px 16px;
+    color:var(--text); font-size:19px; font-weight:600; text-align:center; background:var(--well); border-radius:var(--rk); }
+  .v3note.loading small { font-size:13.5px; font-weight:400; color:var(--dim); }
+  .v3note.loading::after { content:""; width:min(320px, 70%); height:5px; border-radius:3px;
+    background:linear-gradient(90deg, #48484a 0 40%, #30d158 40% 60%, #48484a 60%) 0 0/250% 100%; animation:v3load 1.4s linear infinite; }
+  /* Hinweis zur 3D-Ansicht: liegt oben mittig im Bild, sobald es eine Ansicht gibt (sonst in der Zeile darüber) */
+  .vstage .v3note { position:absolute; top:10px; left:50%; transform:translateX(-50%); z-index:3; box-sizing:border-box; width:max-content; max-width:calc(100% - 210px);
+    padding:8px 13px; border-radius:9px; border:1px solid rgba(255,255,255,.22); background:rgba(28,28,30,.82); color:var(--text); text-align:center;
+    box-shadow:0 4px 14px rgba(0,0,0,.5); pointer-events:none; }
+  .vstage .v3note:empty { display:none; }
+  @media (max-width: 700px) { .vstage .v3note { top:56px; max-width:calc(100% - 20px); } }
+  @keyframes v3load { from { background-position:100% 0; } to { background-position:-66% 0; } }
+  /* Die 3D-Ansicht hat dasselbe Seitenverhältnis wie das Kamerabild (--camAr, vom ersten Kamerabild gesetzt; sonst
+     1280:822 wie beim H3C). So ändert sich beim Tauschen von groß und klein nichts an der Höhe. */
+  .v3 canvas { display:block; width:100%; height:auto; aspect-ratio:var(--camAr, 1.557); background:#000; border-radius:var(--rk); touch-action:none; cursor:grab; user-select:none; -webkit-user-select:none; overscroll-behavior:contain; }
+  /* Bild im Bild: Kamerabild klein unten links in der 3D-Ansicht; mit .swapped ist es groß und die 3D-Ansicht klein.
+     Das kleine Bild liegt in beiden Fällen an derselben Stelle, der Tausch-Knopf sitzt in seiner linken unteren Ecke. */
+  .vstage { position:relative; min-width:0; max-width:1000px; }
+  .pip { position:absolute; bottom:10px; left:10px; width:27%; border-radius:9px; overflow:hidden; background:#000; box-shadow:0 4px 14px rgba(0,0,0,.5); }
+  .pip img { display:block; width:100%; min-height:60px; }
+  .swap { position:absolute; bottom:16px; left:16px; z-index:3; width:28px; height:28px; min-height:0; padding:0; border-radius:8px; border:1px solid rgba(255,255,255,.35);
+          background:rgba(28,28,30,.72); color:#fff; font-size:16px; line-height:1; }
+  /* Kamera einschalten: liegt unten links in der Ansicht und verschwindet, solange die Kamera läuft. Ausgeschaltet wird
+     mit dem Kreuz oben rechts im Kamerabild. Ohne Ansicht (keine Druckdatei) steht der Knopf oben in der Leiste. */
+  .camBtn[hidden], .camX[hidden] { display:none; }
+  .vstage .camBtn { position:absolute; left:10px; bottom:10px; z-index:3; margin:0; box-sizing:border-box; width:200px; height:44px; padding:0; justify-content:center; white-space:nowrap; box-shadow:0 4px 14px rgba(0,0,0,.5); }
+  .cam { position:relative; }
+  .camX { position:absolute; top:6px; right:6px; z-index:4; width:26px; height:26px; min-height:0; padding:0; border-radius:50%;
+          border:1px solid rgba(255,255,255,.35); background:rgba(28,28,30,.72); color:#fff; font-size:17px; line-height:1; cursor:pointer; }
+  .camX:hover { background:rgba(255,69,58,.9); }
+  /* Blickwinkel als zwei Symbole oben links in der 3D-Ansicht (Kamerablick, Standard). Ist das Kamerabild groß
+     geschaltet, sind sie weg: Sie gelten für die 3D-Ansicht, und die ist dann nur das kleine Bild. */
+  .vtools { position:absolute; top:10px; left:10px; z-index:3; display:flex; gap:6px; }
+  .vtools button { width:36px; height:36px; min-height:0; padding:0; border-radius:9px; border:1px solid rgba(255,255,255,.22);
+                   background:rgba(28,28,30,.72); color:#fff; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; }
+  .vtools button[hidden] { display:none; }
+  .vtools button.saved { border-color:var(--accent); color:var(--accent); }      /* kurze Bestätigung nach dem Speichern */
+  /* Ansicht "Linientyp": Farben der vorkommenden Linientypen, oben rechts in der 3D-Ansicht */
+  .kindLegend { position:absolute; top:10px; right:10px; z-index:2; display:grid; gap:3px; padding:8px 10px; border-radius:9px; background:rgba(28,28,30,.78); font-size:12px; line-height:1.25; pointer-events:none; }
+  .kindLegend[hidden], .vstage.swapped .kindLegend { display:none; }
+  .kindLegend span { display:flex; align-items:center; gap:7px; white-space:nowrap; }
+  .kindLegend i { width:10px; height:10px; border-radius:2px; flex:none; }
+  .vtools button:hover { background:rgba(58,58,60,.95); border-color:rgba(255,255,255,.45); }
+  .vtools svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  .vstage.swapped .vtools { display:none; }
+  .swap:hover { background:rgba(58,58,60,.9); }
+  .vstage.swapped .pip { position:relative; bottom:auto; left:auto; width:100%; box-shadow:none; border-radius:var(--rk); }
+  .vstage.swapped .pip img { min-height:200px; }
+  .vstage.swapped canvas { position:absolute; bottom:10px; left:10px; width:27%; height:auto; aspect-ratio:var(--camAr, 1.557); z-index:2; border-radius:9px; box-shadow:0 4px 14px rgba(0,0,0,.5); }
+  .cam:empty { display:none; }
+  .cam img { display:block; width:100%; border-radius:var(--rk); background:#000; min-height:120px; }
+  /* ---- Aufklappbare Karten: Schätzung prüfen, Erklärung zur Ansicht */
+  .fold { padding:0 20px; }
+  .fold > summary { margin:0; min-height:56px; cursor:pointer; user-select:none; list-style:none; }
+  .fold > summary::-webkit-details-marker { display:none; }
+  .fold > summary::before { content:""; flex:none; width:7px; height:7px; margin:0 3px 0 1px; border-right:2.5px solid var(--dim); border-bottom:2.5px solid var(--dim); transform:rotate(-45deg); transition:transform .15s; }
+  .fold[open] > summary::before { transform:rotate(45deg); }
+  .fold[open] { padding-bottom:20px; }
+  .legend { display:flex; flex-wrap:wrap; gap:6px 16px; font-size:13px; color:var(--dim); }
+  .f-leg .legend { flex-direction:column; font-size:14px; }
+  .legend:has(.cmp:empty) { display:none; }
+  .legend i { display:inline-block; width:10px; height:10px; margin-right:5px; border-radius:2px; }
+  .legend button { background:var(--well2); color:inherit; min-height:32px; padding:0 10px; border-radius:8px; }
+  .legend select { background:var(--well); color:var(--text); border:0; border-radius:8px; padding:4px 8px; font:inherit; }
+  /* Schätzung prüfen: Abschnitte als Raster heller Felder, so viele Spalten, wie mit mindestens 380 px Breite passen */
+  .est { font-size:14px; margin-top:8px; }
+  .est .sub { color:var(--dim); font-size:13px; margin-bottom:8px; }
+  .est > p { margin:0 0 8px; max-width:900px; }
+  .estgrid { display:grid; grid-template-columns:repeat(auto-fit, minmax(380px, 1fr)); gap:12px; align-items:start; margin-top:8px; }
+  .est .blk { min-width:0; background:var(--well); border-radius:var(--rk); padding:14px 16px; }
+  /* Formel mit den gelernten Messungen durchrechnen (unter "Schätzung prüfen") */
+  .opt { margin-top:12px; padding:14px 16px; border-radius:var(--rk); background:var(--well); font-size:14px; }
+  .opt:empty { display:none; }      /* älterer Server ohne diese Funktion: Kasten bleibt weg */
+  .opt h4 { margin:0 0 6px; font-size:15px; font-weight:600; }
+  .opt p { margin:6px 0 0; color:var(--dim); line-height:1.4; max-width:900px; } .opt p b { color:var(--text); font-weight:600; }
+  .opt .optBar { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; margin-top:10px; }
+  .opt button { min-height:34px; padding:0 14px; } .opt button.small { min-height:26px; padding:0 10px; font-size:12px; }
+  .opt table { border-collapse:collapse; margin-top:10px; font-size:13px; width:100%; max-width:1100px; }
+  .opt th, .opt td { text-align:left; padding:5px 12px 5px 0; border-bottom:1px solid var(--line); vertical-align:middle; }
+  .opt th { color:var(--dim); font-weight:500; } .opt td.num, .opt th.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .opt tr.cur td { color:var(--text); font-weight:600; } .opt tr.base td { color:var(--dim); }
+  .opt .tag { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:99px; font-size:11px; font-weight:600; background:rgba(0,174,66,.2); color:var(--text); }
+  .opt .tag.now { background:rgba(255,255,255,.12); margin-left:0; white-space:nowrap; }
+  .opt .optVerdict { margin-top:12px; padding:10px 14px; border-radius:9px; background:rgba(255,255,255,.06); color:var(--text); border-left:4px solid var(--dim); }
+  .opt .optVerdict.change { border-left-color:#00ae42; }
+  .opt .optDetails { margin-top:10px; } .opt .optDetails summary { cursor:pointer; color:var(--text); font-weight:500; }
+  .opt ul { margin:6px 0 0; padding-left:18px; color:var(--dim); line-height:1.4; max-width:900px; } .opt li b { color:var(--text); font-weight:600; }
+  .est h4 { margin:0 0 8px; font-size:15px; font-weight:600; color:var(--text); }
+  .est .big { font-size:24px; font-weight:600; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+  .est .row { display:flex; justify-content:space-between; gap:10px; padding:3px 0; font-variant-numeric:tabular-nums; }
+  .est .row span:first-child { color:var(--dim); }
+  .est .row span:last-child { text-align:right; }
+  .est p { margin:6px 0 0; color:var(--dim); line-height:1.4; }
+  .est .row i, .est table.fac i { font-style:normal; font-size:12px; color:var(--dim); }
+  .est table { border-collapse:collapse; width:100%; font-size:13px; margin-top:6px; font-variant-numeric:tabular-nums; }
+  .est td, .est th { text-align:right; padding:5px 0 5px 8px; border-bottom:1px solid var(--line2); font-weight:400; }
+  .est tr:last-child td { border-bottom:0; }
+  .est th { color:var(--dim); font-size:12px; font-weight:600; } .est td:first-child, .est th:first-child { text-align:left; padding-left:0; }
+  .est table.fac td { white-space:nowrap; } .est table.fac td:first-child { color:var(--dim); white-space:normal; } .est table.fac b { font-weight:600; }
+  .est .key { display:inline-flex; align-items:center; gap:5px; margin-right:12px; color:var(--dim); font-size:12px; }
+  .est .key i { display:inline-block; width:14px; height:2px; border-radius:1px; }
+  .est .chart { position:relative; margin-top:4px; }
+  .est svg { display:block; width:100%; height:auto; overflow:visible; }
+  .est .tip { position:absolute; pointer-events:none; background:#000; border-radius:8px; padding:6px 8px;
+              font-size:12px; line-height:1.45; white-space:nowrap; display:none; z-index:2; font-variant-numeric:tabular-nums; }
+  .est details summary { cursor:pointer; color:var(--dim); margin-top:10px; }
+  /* ---- Druckerdaten: links die Gruppen, rechts die Werte der gewählten Gruppe */
+  .more { padding-bottom:20px; }
+  .mwrap { display:flex; flex-wrap:wrap; gap:16px 24px; align-items:flex-start; }
+  .mnav { flex:1 1 220px; display:flex; flex-wrap:wrap; gap:4px; }
+  .mnav button { flex:1 1 200px; text-align:left; padding:0 14px; background:transparent; color:var(--dim); font-weight:500; }
+  .mnav button:hover { color:var(--text); }
+  .mnav button.on { background:#636366; color:var(--text); }
+  .mbody { flex:999 1 560px; min-width:0; }
+  .tbox { background:var(--well); border-radius:var(--rk); overflow-x:auto; }
+  .more table { border-collapse:collapse; font-size:14px; width:100%; font-variant-numeric:tabular-nums; }
+  .more th, .more td { text-align:left; padding:9px 12px; vertical-align:top; border-bottom:1px solid var(--line2); font-weight:400; }
+  .more tr:last-child th, .more tr:last-child td { border-bottom:0; }
+  .more table.kv th { color:var(--dim); width:42%; }
+  .more table.list th { color:var(--dim); font-size:12px; font-weight:600; white-space:nowrap; }
+  .more h4 { margin:18px 0 8px; font-size:15px; font-weight:600; }
+  .more pre { margin:8px 0 0; padding:12px 14px; background:var(--well); border-radius:var(--rk); font:12px/1.4 Consolas, monospace; color:var(--dim); max-height:420px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
+  /* ---- Einrichtung */
+  #login:not([hidden]) { display:flex; flex-direction:column; gap:16px; margin-bottom:32px; }
+  .lgrid { display:grid; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); gap:16px; }
+  .card { padding:22px 24px 24px; }
+  .card h2 { margin:0 0 8px; font-size:20px; font-weight:600; letter-spacing:-.02em; }
+  .card > p { margin:0 0 14px; font-size:14px; color:var(--dim); }
+  .card label { display:block; margin:12px 0 6px; font-size:13px; color:var(--dim); }
+  .frow { display:flex; flex-wrap:wrap; gap:8px; } .frow input { flex:1 1 200px; }
+  .fpair { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:0 12px; } .fpair input { width:100%; }
+  #code { letter-spacing:.2em; } #loginMsg:empty { display:none; }
+  .needs { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:12px; }
+  .needs li { background:var(--well); border-radius:var(--rk); padding:16px 18px; display:flex; flex-direction:column; gap:8px; font-size:14px; color:var(--dim); }
+  .needs li > i { font-style:normal; font-size:24px; font-weight:600; line-height:1; color:var(--accent); } .needs li > b { font-size:15px; font-weight:600; color:var(--text); }
+  /* ---- Breite Bildschirme (PC): oben über die ganze Breite der Streifen mit Name und Zustand. Darunter links die Karte
+     mit der Ansicht und die Luft-Karte, rechts in einer Spalte Auftrag, Temperaturen und Filament. Unter beidem die
+     aufklappbaren Karten und die Druckerdaten.
+     Der ganze Druckerbereich soll ohne Scrollen ins Fenster passen (fitPrinterLayout): Reicht die Fensterhöhe für die
+     rechte Spalte nicht, wird der Bereich im Ganzen verkleinert (zoom, bis 75 %). Die Ansicht bekommt die Höhe, mit der
+     die linke Spalte genauso hoch ist wie die rechte (--viewHeight). Die 32 px sind der Innenrand der Karte. */
+  @media (min-width: 1100px) {
+    main { max-width:min(1900px, 96vw); }
+    .printer[id^="p-"] { --viewHeight:500px; display:grid; gap:16px; align-items:start;
+      grid-template-columns:minmax(0, min(66.6%, calc(max(360px, var(--viewHeight)) * var(--camAr, 1.557) + 32px))) minmax(320px, 1fr); }
+    .top, .fold, .more { grid-column:1 / -1; }
+    .lcol { grid-column:1; grid-row:2; }
+    .side { grid-column:2; grid-row:2; display:flex; flex-direction:column; align-items:stretch; }
+    .vstage { max-width:none; }
+    /* Beide Spalten enden unten auf einer Linie: Sie sind gleich hoch, und der jeweils unterste Kasten (links Luft,
+       rechts Filament) füllt den Rest. Die Lüfter stehen dann mittig in ihrem Kasten. */
+    .lcol, .side { align-self:stretch; }
+    .airbox, .side > :last-child { flex:1 1 auto; }
+    /* Obergrenze: In schmalen Fenstern ist die rechte Spalte viel länger; ein riesiger leerer Luft-Kasten wäre schlechter als eine Stufe. */
+    .airbox { display:flex; flex-direction:column; max-height:340px; } .airbox > .p-air { flex:1 1 auto; display:flex; flex-direction:column; }
+    .airbox > .p-air > .rings { margin-block:auto; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header><h1><svg aria-hidden="true" width="28" height="28" viewBox="0 0 28 28" fill="none" stroke-width="2" stroke-linejoin="round"><path d="M14 3 24 8.5v11L14 25 4 19.5v-11z"/><path d="M4 8.5 14 14l10-5.5M14 14v11"/></svg>Bambu Monitor</h1><span id="conn">verbinde…</span></header>
+  <section id="login" hidden>
+    <div class="lgrid">
+      <div class="card">
+        <h2>Bei Bambu anmelden</h2>
+        <p>Bambu schickt einen 6-stelligen Code an deine E-Mail-Adresse. Ein Passwort wird nicht gebraucht.</p>
+        <label for="email">E-Mail-Adresse des Bambu-Kontos</label>
+        <div class="frow"><input id="email" type="email" autocomplete="email"><button id="sendCode" class="sec">Code senden</button></div>
+        <label for="code">Code aus der E-Mail</label>
+        <div class="frow"><input id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"><button id="doLogin">Anmelden</button></div>
+      </div>
+      <div class="card">
+        <h2>Ohne Bambu-Konto</h2>
+        <p>Drucker von Hand eintragen. <b>IP-Adresse</b> und <b>Zugangscode</b> stehen am Bildschirm des Druckers unter Einstellungen
+          (Zahnrad) bei Netzwerk bzw. WLAN; die Menünamen weichen je nach Modell leicht ab. Die Eingaben werden vor dem Eintragen geprüft.</p>
+        <div class="fpair">
+          <div><label for="mIp">IP-Adresse des Druckers</label><input id="mIp"></div>
+          <div><label for="mCode">Zugangscode</label><input id="mCode" autocomplete="off"></div>
+        </div>
+        <label for="mSerial">Seriennummer (kann leer bleiben – das Programm liest sie selbst ab)</label>
+        <div class="frow"><input id="mSerial"><button id="doManual" class="sec">Eintragen</button></div>
+      </div>
+    </div>
+    <div class="hint" id="loginMsg"></div>
+    <div class="card">
+      <h3>Damit alles angezeigt wird, braucht der Drucker drei Dinge</h3>
+      <ol class="needs">
+        <li><i>1</i><b>Im selben Netz</b>wie dieser Rechner. Der Drucker bleibt dabei ganz normal mit der Bambu-Cloud verbunden.</li>
+        <li><i>2</i><b>Für die 3D-Ansicht</b>ein Speichermedium im Drucker (USB-Stick oder SD-Karte, je nach Modell) und am Drucker
+          die Einstellung, gesendete Druckdateien darauf zu speichern. Ohne sie gibt es Status und Kamera, aber keine 3D-Ansicht.</li>
+        <li><i>3</i><b>Für das Kamerabild</b>bei Modellen mit Videokamera (X1, H2, H3): am Drucker „LAN Only Liveview“ einschalten.
+          Die Kamera zeigt ihr Bild immer nur einem Zuschauer; schaut gerade Bambu Studio oder die App zu, bleibt es hier schwarz.</li>
+      </ol>
+      <p style="margin:16px 0 0">Nach der Anmeldung findet das Programm den Drucker selbst. Das kann bis zu einer Minute dauern.</p>
+    </div>
+    <p class="hint" style="margin:0"><a href="#" onclick="location.hash='';return false">Einrichtung schließen</a></p>
+  </section>
+  <div id="printers"></div>
+  <section id="timelapsePage" hidden>
+    <div class="top timelapseHead"><a class="lightBtn" href="#">← Zurück</a><h2 id="timelapseTitle">Zeitraffer</h2><span class="hint" id="timelapseCount"></span></div>
+    <p class="hint" id="timelapseMessage"></p>
+    <div id="timelapseList"></div>
+  </section>
+  <dialog id="timelapsePlayer"><div class="timelapsePlayerHead"><b id="timelapsePlayerTitle"></b><button class="sec" id="timelapsePlayerClose">Schließen</button></div><video controls playsinline></video></dialog>
+</main>
+<script>
+const printerStateLabels = { RUNNING:"Druckt", PAUSE:"Pausiert", FINISH:"Fertig", IDLE:"Bereit", FAILED:"Fehler", PREPARE:"Bereitet vor", SLICING:"Slicing" };
+const cameraStartedAt = {};
+const escapeHtml = text => String(text ?? "").replace(/[&<>"]/g, character => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[character]));
+const formatValue = (value, unit = "") => value == null ? "–" : value + unit;
+// Dauer in Sekunden als "12:34" oder "1:02:03"
+function formatClockDuration(totalSeconds) {
+  const seconds = Math.max(0, Math.floor(totalSeconds + 0.001)), hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds % 3600 / 60);
+  return (hours ? hours + ":" + String(minutes).padStart(2, "0") : String(minutes)) + ":" + String(seconds % 60).padStart(2, "0");
+}
+// dasselbe mit Einheit dahinter: "12:34 min" oder "1:02:03 h"
+const formatClockWithUnit = totalSeconds => formatClockDuration(totalSeconds) + (totalSeconds >= 3600 ? " h" : " min");
+// Restzeit, immer zwei Zeilen: oben die eigene Rechnung (Schichtzeiten mit gelernten Faktoren und dem Tempo dieses
+// Drucks; in der Vorbereitung deren Rest laut Drucker dazu), darunter die des Druckers. Ohne eigene Rechnung steht oben
+// die des Druckers und unten ein Strich.
+function remainingTimeHtml(printer) {
+  const times = printer.times, printerRemaining = formatRemainingTime(printer.remaining_min);
+  const lines = (mainValue, mainTitle, otherValue) => `<span class="prestMain" title="${mainTitle}">Restzeit <b>${mainValue}</b></span><span class="prestOther" title="Restzeit, die der Drucker meldet (Rechnung des Slicers)">Drucker ${otherValue}</span>`;
+  if (!times || times.finished || times.own_remaining_s == null) return lines(printerRemaining, "Angabe des Druckers", "–");
+  const ownRemaining = formatRemainingTime(Math.round(times.own_remaining_s / 60));
+  if (!times.own_remaining_is_whole_print) return lines(ownRemaining, "Eigene Rechnung: Schichtzeiten mit den gelernten Faktoren und dem Tempo dieses Drucks", printerRemaining);
+  if (times.preparation_remaining_s == null) return lines(printerRemaining, "Angabe des Druckers (für die Vorbereitung gibt es keine eigene Rechnung)", "–");
+  return lines(formatRemainingTime(Math.round((times.preparation_remaining_s + times.own_remaining_s) / 60)),
+    `Rest der Vorbereitung laut Drucker (${formatRemainingTime(Math.round(times.preparation_remaining_s / 60))}) plus eigene Rechnung der Druckzeit (${ownRemaining})`, printerRemaining);
+}
+// Laufende Uhr: Der Server liefert die vergangene Zeit nur alle zwei Sekunden (so oft wird der Stand abgerufen). Damit
+// die Anzeige jede Sekunde weiterzählt, merkt sich die Seite je Uhr den Startzeitpunkt und rechnet selbst. Der gemerkte
+// Start wird nur ersetzt, wenn der Server um mehr als zwei Sekunden abweicht, sonst würde die Anzeige hin und her springen.
+const runningClockStarts = {};      // Name der Uhr -> Startzeitpunkt in Millisekunden
+function runningClockHtml(clockName, elapsedSeconds, isRunning) {
+  if (!isRunning) { delete runningClockStarts[clockName]; return `<b>${formatClockWithUnit(elapsedSeconds)}</b>`; }
+  const startFromServer = Date.now() - elapsedSeconds * 1000;
+  if (runningClockStarts[clockName] == null || Math.abs(runningClockStarts[clockName] - startFromServer) > 2000) runningClockStarts[clockName] = startFromServer;
+  return `<b class="runningClock" data-clock="${escapeHtml(clockName)}">${formatClockWithUnit((Date.now() - runningClockStarts[clockName]) / 1000)}</b>`;
+}
+setInterval(() => { document.querySelectorAll(".runningClock").forEach(element => { const start = runningClockStarts[element.dataset.clock];
+  if (start != null) { const text = formatClockWithUnit((Date.now() - start) / 1000); if (element.textContent !== text) element.textContent = text; } }); }, 250);
+// Die Zeitangaben im Auftragskasten haben feste Plätze (.pfacts ist ein Raster mit zwei Spalten): Jede der folgenden
+// Funktionen liefert immer genau ein Feld, notfalls mit "–". So rutscht nichts, wenn eine Angabe kommt oder geht.
+// Echte vergangene Zeit seit Beginn des Auftrags (mit Vorbereitung); unbekannt, wenn der Server erst mitten im Druck gestartet wurde
+function elapsedTimeHtml(printer) {
+  const times = printer.times || {};
+  if (times.elapsed_s != null) return `<span title="Echte Zeit seit Beginn des Auftrags, mit Aufheizen und Einmessen">${times.finished ? "Gedauert" : "Läuft seit"} ${runningClockHtml(printer.id + "/auftrag", times.elapsed_s, !times.finished)}</span>`;
+  if (times.printing_elapsed_s != null) return `<span title="Echte Zeit seit Beginn der ersten Schicht">${times.finished ? "Druckzeit" : "Druckt seit"} ${runningClockHtml(printer.id + "/druck", times.printing_elapsed_s, !times.finished)}</span>`;
+  return `<span title="Der Beginn dieses Auftrags wurde nicht aufgezeichnet">Läuft seit <b>–</b></span>`;
+}
+// Vorbereitung: solange sie läuft der Rest laut Drucker (dessen Restzeit minus die Druckzeit des Slicers, auf Minuten
+// genau), danach die gemessene Dauer
+function preparationHtml(printer) {
+  const times = printer.times || {};
+  if (!times.finished && times.own_remaining_is_whole_print && times.preparation_remaining_s != null)
+    return `<span title="Vorbereitung laut Slicer minus die seit Auftragsbeginn vergangene Zeit. Dauert sie länger als vom Slicer angesetzt, bleibt die Anzeige bei „unter 1 min“ stehen.">Vorbereitung noch <b>${times.preparation_remaining_s < 60 ? "unter 1 min" : formatRemainingTime(Math.round(times.preparation_remaining_s / 60))}</b></span>`;
+  if (times.preparation_s != null) return `<span title="Gemessene Dauer vom Beginn des Auftrags bis zur ersten Schicht">Vorbereitung <b>${formatClockWithUnit(times.preparation_s)}</b></span>`;
+  return `<span>Vorbereitung <b>–</b></span>`;
+}
+// Uhrzeit, zu der der Druck fertig sein wird: jetzt plus Restzeit (die eigene; in der Vorbereitung deren Rest laut Drucker dazu)
+function finishClockHtml(printer) {
+  const times = printer.times, emptyField = `<span>Fertig um <b>–</b></span>`;
+  if (!["RUNNING", "PREPARE", "PAUSE"].includes(printer.state) || (times && times.finished)) return emptyField;
+  const isPreparing = times && times.own_remaining_is_whole_print;
+  const hasOwnRemaining = times && times.own_remaining_s != null && (!isPreparing || times.preparation_remaining_s != null);
+  const remainingSeconds = hasOwnRemaining ? times.own_remaining_s + (isPreparing ? times.preparation_remaining_s : 0) : printer.remaining_min != null ? printer.remaining_min * 60 : null;
+  if (remainingSeconds == null) return emptyField;
+  const finishTime = new Date(Date.now() + remainingSeconds * 1000), isOtherDay = finishTime.toDateString() !== new Date().toDateString();
+  const clockText = finishTime.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) + (isOtherDay ? " (" + finishTime.toLocaleDateString("de-DE", { weekday: "short" }) + ")" : "");
+  return `<span title="Jetzt plus Restzeit (${hasOwnRemaining ? (isPreparing ? "Vorbereitung laut Drucker, Druckzeit aus eigener Rechnung" : "eigene Rechnung") : "Angabe des Druckers"})">Fertig um <b>${clockText} Uhr</b></span>`;
+}
+// Nach dem Druck: echte Druckzeit gegen die Vorhersagen vom Beginn der ersten Schicht
+function printResultHtml(printer) {
+  const times = printer.times; if (!times || !times.finished || times.aborted || times.real_s == null) return "";
+  const deviation = seconds => { const percent = (seconds - times.real_s) / times.real_s * 100; return `${formatClockWithUnit(seconds)} <i>(${signedDecimal(percent)} %)</i>`; };
+  return `<div class="presult"><div class="lbl">Vorhersage gegen Wirklichkeit (Druckzeit ab der ersten Schicht)</div>
+    <div class="row"><span>Echt</span><b>${formatClockWithUnit(times.real_s)}</b>${times.hold_s ? `<i>davon Wechsel ${formatClockWithUnit(times.hold_s)}</i>` : ""}</div>
+    ${times.forecast_own_s != null ? `<div class="row"><span>Eigene Vorhersage</span><b>${deviation(times.forecast_own_s)}</b>${times.forecast_late ? `<i>erst nach Druckbeginn berechnet</i>` : ""}</div>` : ""}
+    ${times.slicer_s ? `<div class="row"><span>Slicer / Drucker</span><b>${deviation(times.slicer_s)}</b></div>` : ""}</div>`;
+}
+function formatRemainingTime(totalMinutes) {
+  if (totalMinutes == null) return "–";
+  const hours = Math.floor(totalMinutes / 60), minutes = totalMinutes % 60;
+  return hours ? `${hours} h ${minutes} min` : `${minutes} min`;
+}
+function tileHtml(label, value, subtitle = "") {
+  return `<div class="tile"><div class="l">${label}</div><div class="v">${value}</div><div class="s">${subtitle}</div></div>`;
+}
+// Aktueller Schritt und, solange der Drucker vorbereitet, die Liste der geplanten Schritte
+// Vorbereitungsschritte als senkrecht laufendes Feld: der aktuelle Schritt steht in der Mitte, der davor und der danach
+// sind abgedunkelt und leicht unscharf darüber und darunter zu sehen. Wechselt der Schritt, rollt die Liste weiter.
+const WHEEL_ROW_HEIGHT_PX = 30, shownWheelRowByPrinter = {};      // Zeilenhöhe in Bildpunkten; zuletzt gezeigte Zeile je Drucker (für das Rollen)
+function stageHtml(stage, printerId) {
+  if (!stage || !stage.name) return "";
+  const stateSymbols = { done: "✓", active: "▶", open: "○" }, stateWords = { done: "erledigt", active: "läuft", open: "offen" };
+  if (!(stage.pos && stage.steps.length)) { delete shownWheelRowByPrinter[printerId];
+    return `<div class="stage"><span class="lbl">Aktueller Schritt</span> <b>${escapeHtml(stage.name)}</b></div>`; }
+  const currentRow = stage.pos - 1, startRow = shownWheelRowByPrinter[printerId] == null ? currentRow : shownWheelRowByPrinter[printerId];
+  const distanceClass = stepIndex => { const distance = Math.abs(stepIndex - currentRow); return distance === 0 ? "" : distance === 1 ? " near" : " far"; };
+  return `<div class="stage"><span class="lbl">Vorbereitung · Schritt ${stage.pos} von ${stage.total}</span></div>
+    <div class="wheel" data-id="${escapeHtml(printerId)}" data-at="${currentRow}"><ol style="transform:translateY(${(1 - startRow) * WHEEL_ROW_HEIGHT_PX}px)">${stage.steps.map((step, stepIndex) =>
+      `<li class="${step.state}${distanceClass(stepIndex)}" title="${stateWords[step.state]}"><span aria-hidden="true">${stateSymbols[step.state]}</span> ${escapeHtml(step.name)}<span class="sr"> (${stateWords[step.state]})</span></li>`).join("")}</ol></div>`;
+}
+// Nach dem Neuaufbau der Anzeige: Liste von der alten auf die neue Zeile rollen lassen
+function settleWheels() {
+  requestAnimationFrame(() => document.querySelectorAll(".wheel").forEach(wheel => { const targetRow = +wheel.dataset.at;
+    wheel.firstElementChild.style.transform = `translateY(${(1 - targetRow) * WHEEL_ROW_HEIGHT_PX}px)`; shownWheelRowByPrinter[wheel.dataset.id] = targetRow; }));
+}
+// Auf breiten Bildschirmen soll der ganze Druckerbereich ohne Scrollen ins Fenster passen, beide Spalten unten bündig.
+// 1. Die rechte Spalte (Auftrag, Temperaturen, Filament) gibt die nötige Höhe vor. Passt sie nicht ins Fenster, wird
+//    der Druckerbereich im Ganzen verkleinert (zoom), aber nicht unter 75 %, sonst wird die Schrift zu klein.
+// 2. Die 3D-Ansicht bekommt die Höhe, mit der die linke Spalte (Ansicht + Luft) genauso hoch wird wie die rechte;
+//    ist das Fenster höher als nötig, füllt sie es aus.
+// Keine der gemessenen Größen hängt von der Höhe der Ansicht ab - es kann sich also nichts aufschaukeln.
+const SMALLEST_LAYOUT_ZOOM = 0.75, WINDOW_BOTTOM_MARGIN_PX = 16, COLUMN_GAP_PX = 16;
+function fitPrinterLayout(printerElement) {
+  const viewStage = printerElement.querySelector(".vstage"), sideColumn = printerElement.querySelector(".side"), leftColumn = printerElement.querySelector(".lcol");
+  const airPanel = printerElement.querySelector(".p-air"), lastSidePanel = sideColumn && sideColumn.lastElementChild;
+  let zoom = 1, viewHeight = null;
+  if (window.matchMedia("(min-width: 1100px)").matches && viewStage && lastSidePanel && lastSidePanel.lastElementChild && !printerElement.querySelector(".v3").hidden) {
+    const currentZoom = printerElement._zoom || 1;      // gemessen wird im Fenstermaß; geteilt durch den Zoom ist es das Maß im Druckerbereich
+    const rectangle = element => element.getBoundingClientRect(), printerTop = rectangle(printerElement).top + window.scrollY;
+    const headHeight = (rectangle(sideColumn).top - rectangle(printerElement).top) / currentZoom;
+    // Höhe der rechten Spalte ohne die Streckung des untersten Kastens: bis zum Ende seines letzten Inhalts plus Innenrand
+    const sideHeight = (rectangle(lastSidePanel.lastElementChild).bottom - rectangle(sideColumn).top) / currentZoom + parseFloat(getComputedStyle(lastSidePanel).paddingBottom);
+    const availableHeight = window.innerHeight - printerTop - WINDOW_BOTTOM_MARGIN_PX;
+    zoom = Math.max(SMALLEST_LAYOUT_ZOOM, Math.min(1, availableHeight / (headHeight + sideHeight)));
+    zoom = Math.round(zoom * 200) / 200;                  // in Schritten von 0,5 %, damit ein Pixel Unterschied nichts bewegt
+    const columnHeight = Math.max(sideHeight, availableHeight / zoom - headHeight);
+    // Luft-Kasten ohne den Freiraum, den er beim Strecken um die Lüfter legt
+    const airRings = airPanel && airPanel.querySelector(".rings"), airRingStyle = airRings ? getComputedStyle(airRings) : null;
+    const airHeight = airPanel ? rectangle(airPanel).height / currentZoom - (airRingStyle ? parseFloat(airRingStyle.marginTop) + parseFloat(airRingStyle.marginBottom) : 0) : 0;
+    const aboveViewInColumn = (rectangle(viewStage).top - rectangle(leftColumn).top) / currentZoom;
+    viewHeight = Math.round(columnHeight - aboveViewInColumn - 16 - (airPanel ? COLUMN_GAP_PX + airHeight : 0));      // 16 px: Innenrand der Karte unten
+  }
+  if (zoom === (printerElement._zoom || 1) && viewHeight === printerElement._viewHeight) return;
+  printerElement._zoom = zoom; printerElement._viewHeight = viewHeight;
+  printerElement.style.zoom = zoom === 1 ? "" : zoom;
+  if (viewHeight == null) printerElement.style.removeProperty("--viewHeight"); else printerElement.style.setProperty("--viewHeight", viewHeight + "px");
+  const viewState = views[printerElement.id.slice(2)]; if (viewState) requestAnimationFrame(() => viewState.viewer.draw());      // Größe hat sich geändert: neu zeichnen
+}
+// ---- Statusübersicht: Kopf, rechts Auftrag mit Fortschritt, Temperaturen und Filament; die Luft steht unter der Ansicht
+// Temperatur als Ring: voller Ring = Höchstwert der Skala, Füllung = Ist-Wert, heller Strich = Zielwert.
+// Orange, solange aufgeheizt wird; grün, wenn das Ziel gehalten wird; grau bei ausgeschalteter Heizung.
+const TEMPERATURE_RING_CIRCUMFERENCE = 238.8, FAN_RING_CIRCUMFERENCE = 194.8;      // Umfang der Ringe (Halbmesser 38 bzw. 31)
+function temperatureRingHtml(label, current, target, scaleMax) {
+  if (current == null) return "";
+  const toFraction = value => Math.max(0, Math.min(1, value / scaleMax)), isHeating = target > 0 && current < target - 3, isHolding = target > 0 && !isHeating;
+  const stateClass = isHeating ? "heat" : isHolding ? "ok" : "";
+  return `<div class="ring"><div class="rg"><svg viewBox="0 0 88 88" aria-hidden="true"><circle class="tr" cx="44" cy="44" r="38"/>
+      <circle class="fl ${stateClass}" cx="44" cy="44" r="38" stroke-dasharray="${(toFraction(current) * TEMPERATURE_RING_CIRCUMFERENCE).toFixed(1)} ${TEMPERATURE_RING_CIRCUMFERENCE}"/>
+      ${target > 0 ? `<circle class="tk" cx="44" cy="44" r="38" stroke-dasharray="3 ${TEMPERATURE_RING_CIRCUMFERENCE}" stroke-dashoffset="${(1.5 - toFraction(target) * TEMPERATURE_RING_CIRCUMFERENCE).toFixed(1)}"/>` : ""}</svg>
+      <b>${Math.round(current)}°</b></div>
+    <span class="rl">${label}</span><span class="rc ${isHeating ? "heat" : ""}">${isHeating ? `heizt auf ${Math.round(target)} °C` : isHolding ? `Ziel ${Math.round(target)} °C` : "Heizung aus"}</span></div>`;
+}
+// Lüfter als Ring mit Lüfterrad in der Mitte; das Rad dreht sich umso schneller, je höher die Drehzahl ist.
+// Klappen (isDoor = true) bekommen denselben Ring, aber die Zahl statt des Rads.
+function fanRingHtml(fan, isDoor) {
+  const percent = Math.max(0, Math.min(100, fan.pct || 0)), isRunning = percent > 0;
+  const centerHtml = isDoor ? `<b>${percent}</b>` : `<svg class="fan${isRunning ? " on" : ""}" viewBox="0 0 24 24" aria-hidden="true"${isRunning ? ` style="animation-duration:${(60 / percent).toFixed(2)}s"` : ""}>
+      <path d="M12 12C12 7 13.5 3 16 3s3.5 5-4 9z"/><path d="M12 12c5 0 9 1.5 9 4s-5 3.5-9-4z"/><path d="M12 12c0 5-1.5 9-4 9s-3.5-5 4-9z"/><path d="M12 12C7 12 3 10.5 3 8s5-3.500 9 4z"/><circle cx="12" cy="12" r="2.2"/></svg>`;
+  return `<div class="ring" title="${escapeHtml(fan.title || fan.name)}"><div class="rg"><svg viewBox="0 0 72 72" aria-hidden="true"><circle class="tr" cx="36" cy="36" r="31"/>
+      <circle class="fl ${isRunning ? "ok" : ""}" cx="36" cy="36" r="31" stroke-dasharray="${(percent / 100 * FAN_RING_CIRCUMFERENCE).toFixed(1)} ${FAN_RING_CIRCUMFERENCE}"/></svg>${centerHtml}</div>
+    <span class="rl">${escapeHtml(fan.name)}</span><span class="rc ${isRunning ? "on" : ""}">${isRunning ? percent + " %" : isDoor ? "zu" : "aus"}</span></div>`;
+}
+// Namen und Reihenfolge der Lüfter in der Anzeige. Der Server meldet die beiden seitlichen Hilfslüfter als
+// "Hilfslüfter" und "Hilfslüfter 2" und den Kammerlüfter als "Lüfter 15"; die Abluft steht immer ganz rechts.
+const FAN_DISPLAY_NAMES = { "Hilfslüfter 2": "Links", "Hilfslüfter": "Rechts", "Lüfter 15": "Kammer" };
+const FAN_ORDER = ["Hotend", "Bauteil", "Links", "Rechts", "Kammer"];
+function airHtml(printer) {
+  const status = printer.status || {}, doors = status.doors || [];
+  const sortPosition = fanName => fanName === "Abluft" ? 99 : FAN_ORDER.includes(fanName) ? FAN_ORDER.indexOf(fanName) : 50;
+  const fans = (status.fans || []).map(fan => ({ name: FAN_DISPLAY_NAMES[fan.name] || fan.name, title: fan.name, pct: fan.pct })).sort((fanA, fanB) => sortPosition(fanA.name) - sortPosition(fanB.name));
+  return `<section class="panel p-air"><h5>Luft ${status.air_mode ? `<span class="chip" title="Betriebsart der Luftführung">${escapeHtml(status.air_mode)}</span>` : ""}</h5>
+      ${fans.length ? `<div class="rings fans">${fans.map(fan => fanRingHtml(fan)).join("")}</div>` : `<p class="none">Der Drucker meldet keine Lüfter.</p>`}
+      ${doors.length ? `<h6>Klappen</h6><div class="rings fans">${doors.map(door => fanRingHtml(door, true)).join("")}</div>` : ""}
+    </section>`;
+}
+function infoHtml(printer, stateClass) {
+  const status = printer.status || {}, humidityZones = status.humidity || [];
+  const loadedTray = status.loaded != null ? printer.trays.find(tray => tray.code === status.loaded && !tray.empty) : null;
+  // Alle Fächer zeigen, auch leere. Der Server liefert sie vollständig (leere mit empty: true). Ein älterer Serverstand
+  // lässt leere weg; dann werden die Lücken aus den Feuchte-Zonen des Filamentwechslers ergänzt.
+  let trayList = printer.trays;
+  if (!printer.trays.some(tray => "empty" in tray)) { const trayBySlot = {}; for (const tray of printer.trays) trayBySlot[+tray.slot] = tray;
+    trayList = [...new Set(printer.trays.map(tray => +tray.slot).concat(...humidityZones.map(zone => zone.slots || [])))].filter(slotNumber => slotNumber > 0).sort((slotA, slotB) => slotA - slotB)
+      .map(slotNumber => trayBySlot[slotNumber] || { slot: String(slotNumber), empty: true }); }
+  const trayLabel = tray => tray.slot === "Ext" ? "Externe Spule" : "Fach " + tray.slot;
+  const statusChips = [status.door_open ? `<b class="warn">Tür offen</b>` : "", status.light ? `<button class="lightBtn${status.light === "aus" ? "" : " on"}" data-id="${escapeHtml(printer.id)}" data-on="${status.light === "aus" ? 1 : 0}" title="Bauraumlicht ${status.light === "aus" ? "einschalten" : "ausschalten"}"><i aria-hidden="true"></i>Licht ${escapeHtml(status.light)}</button>` : "", `<a class="lightBtn timelapseLink" href="#zeitraffer/${encodeURIComponent(printer.id)}" title="Zeitraffer-Videos dieses Druckers ansehen und herunterladen">Zeitraffer</a>`, status.wifi ? `WLAN ${escapeHtml(status.wifi)}` : "", `Drucker ${escapeHtml(printer.conn)}${printer.age_s != null ? ` · vor ${printer.age_s} s` : ""}`].filter(Boolean);
+  // Unten in „Auftrag“ steht entweder die Vorbereitung, der aktuelle Schritt oder nach dem Druck der Vergleich. Der Platz
+  // dafür ist immer gleich hoch (.jobSlot), damit der Kasten seine Größe nicht ändert, wenn der Inhalt wechselt.
+  const stageMarkup = stageHtml(printer.stage, printer.id), printResultMarkup = printResultHtml(printer);
+  return `
+    <div class="top"><span class="name">${escapeHtml(printer.name)}</span><span class="model">${escapeHtml(printer.model)}</span>
+      <span class="badge ${stateClass}">${escapeHtml(printer.stage && printer.stage.pos ? "Bereitet vor" : printerStateLabels[printer.state] || printer.state || "Bereit")}</span>
+      <span class="meta">${statusChips.join(" · ")}${printer.age_s == null ? ` · <a href="#" class="rmPrinter" data-id="${escapeHtml(printer.id)}">Eintrag entfernen</a>` : ""}</span></div>
+    <div class="side">
+      <section class="panel p-job"><h5>Auftrag</h5>
+        <div class="job">${escapeHtml(printer.job || "Kein Auftrag")}</div>
+        <div class="prog"><div class="pct">${formatValue(printer.percent, " %")}</div><div class="prest">${remainingTimeHtml(printer)}</div></div>
+        <div class="bar"><div style="width:${printer.percent || 0}%"></div></div>
+        <div class="pfacts"><span>Schicht <b>${formatValue(printer.layer)}</b> von ${formatValue(printer.layers)}</span><span>Tempo <b>${status.speed ? escapeHtml(status.speed) : "–"}</b></span>${elapsedTimeHtml(printer)}${preparationHtml(printer)}${finishClockHtml(printer)}</div>
+        <div class="jobSlot">${printResultMarkup || (stageMarkup ? `<div class="steps">${stageMarkup}</div>` : "")}</div>
+      </section>
+      <section class="panel p-temp"><h5>Temperaturen</h5>
+        <div class="rings">${temperatureRingHtml("Düse", printer.nozzle, printer.nozzle_target, 300)}${temperatureRingHtml("Bett", printer.bed, printer.bed_target, 120)}${temperatureRingHtml("Bauraum", printer.chamber, printer.chamber_target, 70)}</div>
+      </section>
+      <section class="panel p-fil"><h5>Filament</h5>
+        <div class="loaded"><span class="lbl2">In der Düse</span>${loadedTray ? `<span class="dot" style="background:${escapeHtml(loadedTray.color)}"></span><b>${escapeHtml(loadedTray.type)}</b> <i>${loadedTray.slot === "Ext" ? "externe Spule" : "Fach " + escapeHtml(loadedTray.slot)}</i>`
+          : status.loaded != null ? `<b>Fach unbekannt</b>` : `<i>nichts geladen</i>`}</div>
+        ${status.nozzle ? `<div class="loaded"><span class="lbl2">Düse</span><b>${escapeHtml(status.nozzle)}</b></div>` : ""}
+        <div class="trays${trayList.some(tray => tray.nozzle_temp != null) ? " withNoz" : ""}">${trayList.map(tray => { const slotLabel = escapeHtml(tray.slot);
+          // Temperatur der Düse, die zu diesem Fach gehört (nur Drucker mit Düsenwechsler melden das)
+          const nozzleTemperatureHtml = tray.nozzle_temp != null ? `<i class="nt${tray.nozzle_target > 0 ? " heat" : tray.nozzle_temp >= 50 ? " warm" : ""}" title="Düse dieses Fachs${tray.nozzle_type ? " (" + escapeHtml(tray.nozzle_type) + ")" : ""}: ${tray.nozzle_temp} °C${tray.nozzle_target > 0 ? ", Ziel " + tray.nozzle_target + " °C" : ""}">${tray.nozzle_temp} °C</i>` : "";
+          if (tray.empty) return `<div class="tray empty" title="${trayLabel(tray)}: leer"><span class="dot"></span><span class="tn">${slotLabel}</span><span class="ty">leer</span>${nozzleTemperatureHtml}</div>`;
+          return `<div class="tray${loadedTray && tray.code === loadedTray.code ? " on" : ""}" title="${trayLabel(tray)}: ${escapeHtml(tray.type)}${tray.remain >= 0 ? `, noch ${tray.remain} %` : ""}${loadedTray && tray.code === loadedTray.code ? " (in der Düse)" : ""}">
+            <span class="dot" style="background:${escapeHtml(tray.color)}"></span><span class="tn">${slotLabel}</span><span class="ty">${escapeHtml(tray.type)}</span>${tray.remain >= 0 ? `<i>${tray.remain} %</i>` : ""}${nozzleTemperatureHtml}</div>`; }).join("")}</div>
+        ${!trayList.length ? `<p class="none">Kein Filamentwechsler gemeldet.</p>` : ""}
+        ${humidityZones.length ? `<div class="hum">Feuchte: ${humidityZones.map(zone => `${escapeHtml(zone.name)} <b>${zone.pct != null ? zone.pct + " %" : "Stufe " + zone.level + " von 5"}</b>${zone.slots && zone.slots.length ? ` <i>(Fach ${zone.slots.join(", ")})</i>` : ""}`).join(" · ")}</div>` : ""}
+      </section>
+    </div>`;
+}
+function render(appState) {
+  document.getElementById("conn").innerHTML =
+    `<span class="acct"><i class="${/^angemeldet/.test(appState.cloud || "") ? "ok" : ""}"></i>Bambu-Konto ${escapeHtml(appState.cloud)}</span><a href="#login" onclick="location.hash='#login'">Einrichtung</a><a href="/api/diagnose/download?zeit=${Date.now()}" download title="Lädt Protokoll und Druckerdaten als ZIP-Datei herunter, ohne Seriennummern und Zugangsdaten">Diagnosedatei</a>`;
+  document.getElementById("login").hidden = !appState.setup_required && location.hash !== "#login";
+  const printersRoot = document.getElementById("printers");
+  for (const printer of appState.printers) {
+    let printerElement = document.getElementById("p-" + printer.id);
+    if (!printerElement) {
+      printerElement = document.createElement("section");
+      printerElement.className = "printer"; printerElement.id = "p-" + printer.id;
+      printerElement.innerHTML = `<div class="info"></div>
+        <div class="lcol"><section class="viewcard">
+        <div class="vbar"></div>
+        <div class="vstat"><span class="v3note"></span><span class="hint"></span></div>
+        <div class="v3" hidden><div class="vstage"><canvas></canvas><div class="vtools" role="group" aria-label="Blickwinkel">
+            <button class="camView" title="Kamerablick: stellt die Ansicht so ein, wie die Kamera im Drucker auf das Bett schaut.&#10;Doppelklick: speichert die jetzige Ansicht als Kamerablick.&#10;Umschalt+Doppelklick: zurück zum ausgemessenen Kamerablick." aria-label="Kamerablick">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="12" height="10" rx="2"/><path d="M15 10.5l6-3v9l-6-3z"/></svg></button>
+            <button class="homeView" title="Standardansicht (auch per Doppelklick in die Ansicht)" aria-label="Standardansicht">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7"/><path d="M6 10v9h12v-9"/><path d="M10 19v-5h4v5"/></svg></button></div><button class="camBtn" title="Kamerabild einschalten"><i class="live" aria-hidden="true"></i><span>Kamera einschalten</span></button><div class="kindLegend" hidden aria-label="Farben der Linientypen"></div>
+            <select class="modeSelect" aria-label="Darstellung" title="Darstellung der 3D-Ansicht">
+              <option value="lines" title="Bahnen als Linien">Linien</option>
+              <option value="solid" title="Bahnen als Körper mit Licht und Schatten">Körper</option>
+              <option value="solid+" title="Körper, dazu die kommenden Schichten blass">Körper + Vorschau</option>
+              <option value="solidtypes" title="Körper, eingefärbt nach Linientyp wie in Bambu Studio">Linientyp</option></select><div class="pip" hidden><button class="camX" hidden title="Kamera ausschalten" aria-label="Kamera ausschalten">×</button></div>
+            <button class="swap" hidden title="Kamerabild und 3D-Ansicht tauschen" aria-label="Kamerabild und 3D-Ansicht tauschen">⇄</button></div></div>
+        <div class="cam"></div>
+        </section><div class="airbox"></div></div>
+        <details class="fold f-est" data-fold="schaetzung"><summary>Schätzung prüfen</summary>
+          <div class="legend"><span class="cmp"></span></div><aside class="est"></aside><section class="opt"></section></details>
+        <details class="fold f-leg" data-fold="erklaerung"><summary>Erklärung zur Ansicht</summary>
+          <div class="legend"><span>Farbe = Spulenfarbe laut Drucker · frisch Gedrucktes glüht rot und kühlt auf die Filamentfarbe ab</span>
+            <span>Ansicht „Linientyp“: Farbe = Art der Bahn, mit denselben Farben wie in Bambu Studio</span>
+            <span>Düse (in den Körper-Ansichten als Modell, bei Linien als gelber Punkt) = vermutete Position</span>
+            <span>Ziehen = drehen · Umschalt+Ziehen oder rechte Maustaste = verschieben · Mausrad = Zoom · Doppelklick = zurück</span></div></details>
+        <section class="more"><h3>Druckerdaten</h3><div class="mwrap"><div class="mnav" role="group" aria-label="Datengruppe"></div><div class="mbody"></div></div></section>`;
+      printerElement.querySelector(".camBtn").onclick = () => toggleCamera(printer.id);
+      printerElement.querySelector(".camX").onclick = () => { if (cameraStartedAt[printer.id]) toggleCamera(printer.id); };
+      // aufklappbare Abschnitte merken sich, ob sie offen waren
+      printerElement.querySelectorAll(".fold").forEach(foldElement => { const storageKey = "auf_" + foldElement.dataset.fold; foldElement.open = localStorage.getItem(storageKey) === "1";
+        foldElement.addEventListener("toggle", () => localStorage.setItem(storageKey, foldElement.open ? "1" : "")); });
+      if (parseFloat(localStorage.getItem("kamera_format")) > 0.5) printerElement.style.setProperty("--camAr", localStorage.getItem("kamera_format"));
+      printerElement.querySelector(".swap").onclick = () => { const viewStage = printerElement.querySelector(".vstage"); viewStage.classList.toggle("swapped");
+        localStorage.setItem("kamera_gross", viewStage.classList.contains("swapped") ? "1" : ""); if (views[printer.id]) views[printer.id].viewer.draw(); };
+      // Kamerablick: Klick stellt ihn ein, Doppelklick speichert die jetzige Ansicht als Kamerablick (im Browser, je Drucker).
+      // Der Klick wartet kurz ab, ob ein zweiter folgt - sonst würde er die Ansicht verstellen, bevor sie gespeichert ist.
+      const cameraViewButton = printerElement.querySelector(".camView"), cameraViewStorageKey = "kamerablick-" + printer.id;
+      let cameraViewClickTimer = null;
+      cameraViewButton.onclick = () => { clearTimeout(cameraViewClickTimer); cameraViewClickTimer = setTimeout(() => {
+        const viewState = views[printer.id]; if (!viewState) return;
+        let savedCameraView = null; try { savedCameraView = JSON.parse(localStorage.getItem(cameraViewStorageKey)); } catch (error) {}
+        viewState.viewer.applyPrinterCameraView(savedCameraView); }, 280); };
+      cameraViewButton.ondblclick = event => { clearTimeout(cameraViewClickTimer);
+        const viewState = views[printer.id]; if (!viewState) return;
+        if (event.shiftKey) { localStorage.removeItem(cameraViewStorageKey); viewState.viewer.applyPrinterCameraView(); }
+        else { const currentCameraView = viewState.viewer.currentCameraView(); if (!currentCameraView) return; localStorage.setItem(cameraViewStorageKey, JSON.stringify(currentCameraView)); }
+        cameraViewButton.classList.add("saved"); setTimeout(() => cameraViewButton.classList.remove("saved"), 1200); };
+      printerElement.querySelector(".homeView").onclick = () => { const viewState = views[printer.id]; if (viewState) viewState.viewer.canvas.dispatchEvent(new MouseEvent("dblclick")); };
+      printerElement.querySelector(".modeSelect").onchange = event => setDisplayMode(event.target.value);
+      printersRoot.appendChild(printerElement); markDisplayMode(["solid", "solid+", "solidtypes"].includes(localStorage.getItem("ansicht")) ? localStorage.getItem("ansicht") : localStorage.getItem("ansicht") === "lines" ? "lines" : "solid");
+    }
+    const stateClass = printer.state === "RUNNING" ? "run" : (printer.state === "FAILED" || printer.state === "PAUSE") ? "warn" : "";
+    printerElement.querySelector(".info").innerHTML = infoHtml(printer, stateClass);
+    // Luft-Karte nur neu aufbauen, wenn sich etwas geändert hat - sonst würden die Lüfterräder alle 2 s neu anlaufen
+    const airSignature = JSON.stringify([(printer.status || {}).fans, (printer.status || {}).doors, (printer.status || {}).air_mode]);
+    if (printerElement._airSignature !== airSignature) { printerElement._airSignature = airSignature; printerElement.querySelector(".airbox").innerHTML = airHtml(printer); }
+    printerElement.querySelector(".camView").hidden = !/H3C/i.test(printer.model || "");      // der Kamerablick ist am H3C ausgemessen
+    fitPrinterLayout(printerElement);
+    updateView(printer, printerElement);
+    printerElement._viewComing = !!(printer.view && printer.view.key);
+    placeCamera(printer.id);
+    const cameraButton = printerElement.querySelector(".camBtn");
+    cameraButton.disabled = !printer.camera && !cameraStartedAt[printer.id];
+    let hint = printer.camera ? "" : "Kamera nicht verfügbar: am Druckerdisplay „LAN Only Liveview“ einschalten.";
+    // Verbunden, aber der Drucker schickt nichts: Er nimmt die Verbindung auch mit falscher Seriennummer an und schweigt dann.
+    if (printer.conn === "verbunden" && printer.age_s == null)
+      hint = "Verbunden, aber der Drucker schickt keine Daten. Meist ist die Seriennummer falsch eingetragen: bitte diesen Eintrag entfernen (Knopf rechts oben) und unter „Einrichtung“ neu eintragen.";
+    // Stream ist serverseitig beendet (z. B. weil Bambu Studio die Kamera übernommen hat): neu verbinden
+    if (cameraStartedAt[printer.id] && !printer.cam_streaming && Date.now() - cameraStartedAt[printer.id] > 6000) {
+      hint = "Kamerabild unterbrochen (evtl. schaut gerade Bambu Studio zu), verbinde neu…";
+      startCamera(printer.id);
+    }
+    printerElement.querySelector(".hint").textContent = hint;
+    placeCamera(printer.id);
+  }
+  settleWheels();
+}
+function toggleCamera(printerId) {
+  const printerElement = document.getElementById("p-" + printerId), cameraButton = printerElement.querySelector(".camBtn");
+  if (cameraStartedAt[printerId]) {
+    const cameraImage = printerElement.querySelector("img.camImg"); if (cameraImage) { cameraImage.src = ""; cameraImage.remove(); }   // beendet den Stream auf dem Server
+    cameraStartedAt[printerId] = false; placeCamera(printerId);
+    cameraButton.querySelector("span").textContent = "Kamera einschalten"; cameraButton.classList.remove("off");
+  } else {
+    startCamera(printerId);
+    cameraButton.querySelector("span").textContent = "Kamera ausschalten"; cameraButton.classList.add("off");
+  }
+}
+function startCamera(printerId) {
+  const printerElement = document.getElementById("p-" + printerId);
+  const oldImage = printerElement.querySelector("img.camImg"); if (oldImage) { oldImage.src = ""; oldImage.remove(); }
+  const cameraImage = document.createElement("img"); cameraImage.className = "camImg"; cameraImage.alt = "Kamerabild"; cameraImage.src = `/cam/${encodeURIComponent(printerId)}?t=${Date.now()}`;
+  // Seitenverhältnis des Kamerabilds an die 3D-Ansicht weitergeben, sobald das erste Bild da ist
+  const applyAspectRatio = () => { if (cameraImage.naturalWidth && cameraImage.naturalHeight) { printerElement.style.setProperty("--camAr", (cameraImage.naturalWidth/cameraImage.naturalHeight).toFixed(4));
+    localStorage.setItem("kamera_format", (cameraImage.naturalWidth/cameraImage.naturalHeight).toFixed(4)); if (views[printerId]) views[printerId].viewer.draw(); return true; } return false; };
+  cameraImage.addEventListener("load", applyAspectRatio);
+  let attempts = 0; const pollTimer = setInterval(() => { if (applyAspectRatio() || ++attempts > 40 || !cameraImage.isConnected) clearInterval(pollTimer); }, 500);
+  printerElement.querySelector(".cam").appendChild(cameraImage);
+  cameraStartedAt[printerId] = Date.now();   // Startzeit, dient auch als "an"-Kennzeichen
+  placeCamera(printerId);
+}
+// Kamerabild an seinen Platz setzen: als Bild im Bild in die 3D-Ansicht, wenn die gerade zu sehen ist, sonst darunter.
+// Wird auch bei jeder Aktualisierung aufgerufen, weil die 3D-Ansicht erst mit der geladenen Druckdatei erscheint.
+function placeCamera(printerId) {
+  const printerElement = document.getElementById("p-" + printerId); if (!printerElement) return;
+  const cameraImage = printerElement.querySelector("img.camImg"), viewStage = printerElement.querySelector(".vstage"), pictureInPicture = printerElement.querySelector(".pip"), swapButton = printerElement.querySelector(".swap");
+  const hasView = !printerElement.querySelector(".v3").hidden;
+  const isInView = !!cameraImage && hasView, wasSwapped = viewStage.classList.contains("swapped");
+  const imageParent = isInView ? pictureInPicture : printerElement.querySelector(".cam");
+  if (cameraImage && cameraImage.parentNode !== imageParent) imageParent.appendChild(cameraImage);
+  // Kreuz zum Ausschalten wandert mit dem Bild; der Einschalt-Knopf liegt in der Ansicht (oder, ohne Ansicht, in der Leiste)
+  const closeButton = printerElement.querySelector(".camX"), cameraButton = printerElement.querySelector(".camBtn"), buttonParent = (hasView || printerElement._viewComing) ? viewStage : printerElement.querySelector(".vbar");   // kommt die Ansicht gleich (Druckdatei bekannt), bleibt der Knopf dort und springt nicht
+  if (closeButton.parentNode !== imageParent) imageParent.appendChild(closeButton);
+  closeButton.hidden = !cameraImage;
+  if (cameraButton.parentNode !== buttonParent) buttonParent.appendChild(cameraButton);
+  cameraButton.hidden = !!cameraImage;
+  pictureInPicture.hidden = swapButton.hidden = !isInView;
+  viewStage.classList.toggle("swapped", isInView && localStorage.getItem("kamera_gross") === "1");
+  if (wasSwapped !== viewStage.classList.contains("swapped") && views[printerId]) views[printerId].viewer.draw();
+}
+// ---------------------------------------------------------------- 3D-Ansicht (WebGL, ohne Bibliothek)
+const Matrix = {
+  multiply(left, right) { const result = new Float32Array(16);
+    for (let column = 0; column < 4; column++) for (let row = 0; row < 4; row++)
+      result[column*4+row] = left[row]*right[column*4] + left[4+row]*right[column*4+1] + left[8+row]*right[column*4+2] + left[12+row]*right[column*4+3];
+    return result; },
+  perspective(fieldOfView, aspect, near, far) { const cotangent = 1/Math.tan(fieldOfView/2), result = new Float32Array(16);
+    result[0] = cotangent/aspect; result[5] = cotangent; result[10] = (far+near)/(near-far); result[11] = -1; result[14] = 2*far*near/(near-far); return result; },
+  orthographic(left, right, bottom, top, near, far) { const result = new Float32Array(16);
+    result[0] = 2/(right-left); result[5] = 2/(top-bottom); result[10] = -2/(far-near); result[12] = -(right+left)/(right-left); result[13] = -(top+bottom)/(top-bottom); result[14] = -(far+near)/(far-near); result[15] = 1; return result; },
+  lookAt(eye, center, up) { const zAxis = normalize([eye[0]-center[0], eye[1]-center[1], eye[2]-center[2]]), xAxis = normalize(cross(up, zAxis)), yAxis = cross(zAxis, xAxis);
+    return new Float32Array([xAxis[0],yAxis[0],zAxis[0],0, xAxis[1],yAxis[1],zAxis[1],0, xAxis[2],yAxis[2],zAxis[2],0, -dot(xAxis,eye),-dot(yAxis,eye),-dot(zAxis,eye),1]); }
+};
+const dot = (vectorA, vectorB) => vectorA[0]*vectorB[0]+vectorA[1]*vectorB[1]+vectorA[2]*vectorB[2];
+const cross = (vectorA, vectorB) => [vectorA[1]*vectorB[2]-vectorA[2]*vectorB[1], vectorA[2]*vectorB[0]-vectorA[0]*vectorB[2], vectorA[0]*vectorB[1]-vectorA[1]*vectorB[0]];
+const normalize = vector => { const length = Math.hypot(...vector) || 1; return [vector[0]/length, vector[1]/length, vector[2]/length]; };
+
+const PALETTE_SIZE = 24;      // Plätze in der Farbtabelle der Grafikkarte (u_palette): 16 Filamente oder die Linientypen
+// Linientypen für die Ansicht "Linientyp", Farben wie in Bambu Studio (Farbschema "Linientyp"). Die Reihenfolge ist
+// dieselbe wie LINE_KIND_FEATURES in gcodeview.py: Das Modell nennt je Bahnstück die Stelle in dieser Liste (layer.sk).
+const LINE_KINDS = [
+  { name: "Innere Wand", colour: "#FFE64D" }, { name: "Außenwand", colour: "#FF7D38" }, { name: "Überhangwand", colour: "#1F1FFF" },
+  { name: "Füllung", colour: "#B03029" }, { name: "Innere massive Füllung", colour: "#9654CC" }, { name: "Oberfläche", colour: "#F04040" },
+  { name: "Untere Fläche", colour: "#665CC7" }, { name: "Glätten", colour: "#FF8C69" }, { name: "Überbrückung", colour: "#4D80BA" },
+  { name: "Lückenfüllung", colour: "#FFFFFF" }, { name: "Schürze", colour: "#00876E" }, { name: "Rand", colour: "#003B6E" },
+  { name: "Stützen", colour: "#00FF00" }, { name: "Stützen-Schnittstelle", colour: "#008000" }, { name: "Stützen-Übergang", colour: "#004000" },
+  { name: "Reinigungsturm", colour: "#B3E3AB" }, { name: "Benutzerdefiniert", colour: "#5ED194" }];
+const LINE_KIND_CUSTOM = 16;
+// Modelle, die der Server vor dieser Ansicht berechnet hat, kennen nur die grobe Linienart der Zeitrechnung (Stelle in
+// "types": Außenwand, Innenwand, Füllung, Massive Füllung, Deckfläche, Brücke, Lückenfüllung, Stützen, Sonstiges).
+const COARSE_TYPE_TO_LINE_KIND = [1, 0, 3, 4, 5, 8, 9, 12, LINE_KIND_CUSTOM];
+class Viewer {
+  constructor(canvas) {
+    this.canvas = canvas; const gl = this.gl = canvas.getContext("webgl", { antialias: true });
+    if (!gl) return;
+    const compileShader = (shaderType, source) => { const shader = gl.createShader(shaderType); gl.shaderSource(shader, source); gl.compileShader(shader); return shader; };
+    const program = this.lineProgram = gl.createProgram();
+    gl.attachShader(program, compileShader(gl.VERTEX_SHADER, `attribute vec3 a_position; attribute float a_progress, a_filament; uniform mat4 u_viewProjection; uniform float u_pointSize, u_bedOffsetZ; uniform vec3 u_palette[24];
+      varying float v_progress; varying vec3 v_color;
+      void main(){ gl_Position = u_viewProjection*vec4(a_position.xy, a_position.z + u_bedOffsetZ, 1.0); gl_PointSize = u_pointSize; v_progress = a_progress; v_color = u_palette[int(a_filament + 0.5)]; }`));
+    gl.attachShader(program, compileShader(gl.FRAGMENT_SHADER, `precision highp float; varying float v_progress; varying vec3 v_color; uniform float u_completedLayers, u_estimatedProgress, u_glowSpan; uniform int u_drawMode;
+      void main(){
+        if (u_drawMode == 1) { gl_FragColor = vec4(0.30,0.35,0.39,0.6); return; }       // Raster
+        if (u_drawMode == 2) { gl_FragColor = vec4(1.0,0.75,0.2,1.0); return; }          // Duese
+        if (u_drawMode == 3) { if (v_progress < u_estimatedProgress) discard; gl_FragColor = vec4(0.6,0.65,0.7,0.07); return; }  // noch nicht gedruckt
+        if (v_progress >= u_estimatedProgress) discard;
+        // Filamentfarbe. Frisch Gedrucktes glüht und kühlt ab: u_glowSpan ist die Abkühlzeit,
+        // ausgedrückt als Anteil der laufenden Schicht; je näher eine Stelle am aktuellen Stand liegt, desto heißer.
+        vec3 color = v_color;      // laufende Schicht in der echten Filamentfarbe (früher aufgehellt)
+        float heat = u_glowSpan > 0.0 ? clamp(1.0 - (u_estimatedProgress - v_progress)/u_glowSpan, 0.0, 1.0) : 0.0;
+        vec3 hot = vec3(1.0,0.12,0.03);          // frisch gedruckt: rot, dann gleitend zur Filamentfarbe
+        gl_FragColor = vec4(mix(color, hot, smoothstep(0.0, 1.0, heat)), 1.0); }`));
+    gl.linkProgram(program); gl.useProgram(program);
+    this.lineUniforms = {}; for (const uniformName of ["u_viewProjection","u_pointSize","u_completedLayers","u_estimatedProgress","u_drawMode","u_palette","u_bedOffsetZ","u_glowSpan"]) this.lineUniforms[uniformName] = gl.getUniformLocation(program, uniformName);
+    this.positionAttribute = gl.getAttribLocation(program, "a_position"); this.progressAttribute = gl.getAttribLocation(program, "a_progress"); this.filamentAttribute = gl.getAttribLocation(program, "a_filament");
+    this.palette = new Float32Array(PALETTE_SIZE*3); this.filamentBuffer = gl.createBuffer();
+    this.lineKindPalette = new Float32Array(PALETTE_SIZE*3);       // Farben der Linientypen, gleiche Aufhellung wie bei den Filamentfarben
+    LINE_KINDS.forEach((kind, number) => { for (let channel = 0; channel < 3; channel++) this.lineKindPalette[number*3+channel] = parseInt(kind.colour.substr(1+2*channel, 2), 16)/255; });
+    this.modelBuffer = gl.createBuffer(); this.gridBuffer = gl.createBuffer(); this.pointBuffer = gl.createBuffer();
+    const savedDisplayMode = localStorage.getItem("ansicht") || "solid"; this.isSolid = savedDisplayMode.startsWith("solid"); this.showGhost = savedDisplayMode === "solid+"; this.colourByLineKind = savedDisplayMode === "solidtypes"; this.initSolidRendering();
+    this.azimuth = -0.95; this.elevation = 0.5; this.zoom = 1; this.fieldOfView = 0.6; this.completedLayers = 0; this.estimatedProgress = 0; this.nozzlePosition = null;
+    let dragState = null;
+    // Maus: ziehen = drehen, Umschalt+ziehen oder rechte/mittlere Taste = verschieben, Rad = zoomen (auf den Mauszeiger zu),
+    // Doppelklick = Ansicht zurücksetzen
+    canvas.addEventListener("pointerdown", event => { event.preventDefault(); dragState = [event.clientX, event.clientY, event.button !== 0 || event.shiftKey]; canvas.setPointerCapture(event.pointerId); });
+    // Die Seite selbst darf sich beim Bedienen der Ansicht nicht bewegen: kein automatisches Scrollen mit der mittleren
+    // Maustaste, kein Markieren (und Mitscrollen) beim Ziehen über den Rand hinaus, kein Ziehen des Bildes.
+    for (const eventName of ["mousedown", "auxclick", "dragstart", "selectstart"]) canvas.addEventListener(eventName, event => event.preventDefault());
+    canvas.addEventListener("pointerup", () => dragState = null);
+    canvas.addEventListener("pointercancel", () => dragState = null);
+    canvas.addEventListener("contextmenu", event => event.preventDefault());
+    canvas.addEventListener("pointermove", event => { if (!dragState || !this.layers) return;
+      const deltaX = event.clientX - dragState[0], deltaY = event.clientY - dragState[1];
+      if (dragState[2]) { const basis = this.cameraBasis(), millimetersPerPixel = 2 * basis.halfHeight / canvas.clientHeight;      // Pixel -> Millimeter in der Bildebene
+        for (let i = 0; i < 3; i++) this.center[i] += -deltaX*millimetersPerPixel*basis.right[i] + deltaY*millimetersPerPixel*basis.up[i]; }
+      else { this.azimuth -= deltaX*0.008; this.elevation = Math.max(0.05, Math.min(1.5, this.elevation + deltaY*0.006)); }
+      dragState[0] = event.clientX; dragState[1] = event.clientY; this.draw(); });
+    canvas.addEventListener("wheel", event => { event.preventDefault(); if (!this.layers) return;
+      const oldZoom = this.zoom, newZoom = Math.max(0.004, Math.min(6, oldZoom * (event.deltaY > 0 ? 1.15 : 0.87))), zoomRatio = newZoom / oldZoom;
+      // den Punkt unter dem Mauszeiger festhalten
+      const canvasRect = canvas.getBoundingClientRect(), normalizedX = ((event.clientX - canvasRect.left) / canvasRect.width)*2 - 1, normalizedY = 1 - ((event.clientY - canvasRect.top) / canvasRect.height)*2;
+      const basis = this.cameraBasis(), halfWidth = basis.halfHeight * canvasRect.width / canvasRect.height;
+      for (let i = 0; i < 3; i++) this.center[i] += (1 - zoomRatio) * (normalizedX*halfWidth*basis.right[i] + normalizedY*basis.halfHeight*basis.up[i]);
+      this.zoom = newZoom; this.draw(); }, { passive: false });
+    canvas.addEventListener("dblclick", () => { if (!this.homeCenter) return;
+      this.center = this.homeCenter.slice(); this.zoom = 1; this.azimuth = -0.95; this.elevation = 0.5; this.fieldOfView = 0.6; this.draw(); });
+  }
+  // Kamera: Abstand, Blickrichtung und die Achsen der Bildebene
+  cameraBasis() { const distance = this.radius*2.7*this.zoom, cosElevation = Math.cos(this.elevation), sinElevation = Math.sin(this.elevation), cosAzimuth = Math.cos(this.azimuth), sinAzimuth = Math.sin(this.azimuth);
+    const back = [cosElevation*cosAzimuth, cosElevation*sinAzimuth, sinElevation], right = normalize(cross([0, 0, 1], back)), up = cross(back, right);
+    return { distance, back, right, up, halfHeight: distance*Math.tan(this.fieldOfView/2) }; }
+  // Blick der Druckerkamera: über die vordere linke Bettecke schräg nach hinten rechts, flach (22 Grad), das ganze Bett
+  // im Bild. Die Werte stammen aus einer Ansicht, die von Hand passend zum Kamerabild eingestellt wurde
+  // (18.12.2026; die vier Bettecken daraus auf 2 Bildpunkte genau getroffen). Ein früherer Versuch, die Kamera aus dem
+  // Kamerabild selbst zu berechnen, lag wegen der Weitwinkel-Verzeichnung zu nah und zu steil.
+  // Der Blickpunkt liegt auf Höhe der Düse. Die steht in der Ansicht fest, das Bett fährt nach unten, wie im Drucker.
+  // Die jetzige Ansicht in derselben Form wie der Kamerablick, zum Speichern. Der Abstand ist in Millimetern
+  // gespeichert und die Höhe des Blickpunkts relativ zur Düse, damit die Ansicht auch bei anderen Druckdateien passt.
+  currentCameraView() {
+    if (!this.layers) return null;
+    return { azimuth: this.azimuth, elevation: this.elevation, distance: this.zoom * this.radius * 2.7, fieldOfView: this.fieldOfView,
+             x: this.center[0], y: this.center[1], heightAboveNozzle: this.center[2] - (this.model.height || 0) };
+  }
+  // Ohne Angabe gilt der am H3C ausgemessene Blick der Druckerkamera, sonst die gespeicherte Ansicht.
+  applyPrinterCameraView(savedCameraView) {
+    if (!this.layers) return;
+    const isUsable = savedCameraView && ["azimuth", "elevation", "distance", "fieldOfView", "x", "y"].every(name => Number.isFinite(savedCameraView[name]));
+    const printerCamera = isUsable ? savedCameraView : { azimuth: -2.346, elevation: 0.391, distance: 395, fieldOfView: 0.76, x: 124, y: 122 };
+    // Blickpunkt auf Höhe der Düse: Sie steht fest, das Bett fährt (siehe draw)
+    this.center = [printerCamera.x, printerCamera.y, (this.model.height || 0) + (printerCamera.heightAboveNozzle || 0)];
+    this.azimuth = printerCamera.azimuth; this.elevation = printerCamera.elevation; this.fieldOfView = printerCamera.fieldOfView; this.zoom = printerCamera.distance / (this.radius*2.7);
+    this.draw();
+  }
+  setModel(model) {
+    const gl = this.gl; if (!gl) return;
+    this.model = model; this.layers = model.layers;
+    if (!this.weights || this.weights.length !== model.defaults[timingMode].length) this.weights = model.defaults[timingMode];
+    // Zeit jedes Punkts: Grundzeit der Segmente mal Faktor ihrer Linienart (Leerfahrten zwischen den Bahnen
+    // mit dem Faktor für Leerfahrten), plus Eckenanteil und Bahnanfänge
+    const weights = this.weights, typeCount = model.types.length, isSurchargeMode = timingMode === "a", baseTimeIndex = isSurchargeMode ? 2 : 4, cornerIndex = isSurchargeMode ? 3 : 5, cornerWeight = weights[typeCount], pathStartWeight = weights[typeCount+1];
+    let segmentCount = 0;
+    for (const layer of model.layers) { layer._pointTimes = []; let accumulatedTime = 0, previousEndTime = 0;
+      for (const path of layer.paths) { const pointCount = path.length/8, pointTimes = new Float32Array(pointCount);
+        accumulatedTime += weights[typeCount-1] * (path[baseTimeIndex] - previousEndTime);
+        for (let j = 0; j < pointCount; j++) { const offset = j*8;
+          if (j) accumulatedTime += weights[path[offset+7]] * (path[offset+baseTimeIndex] - path[offset-8+baseTimeIndex]);
+          pointTimes[j] = accumulatedTime + cornerWeight*path[offset+cornerIndex] + pathStartWeight*path[offset+6]; }
+        previousEndTime = path[(pointCount-1)*8+baseTimeIndex]; layer._pointTimes.push(pointTimes); segmentCount += pointCount - 1; }
+      // Beschleunigungsanteil: Er ist nur je Schicht bekannt, nicht je Punkt. Die Punktzeiten werden deshalb
+      // gleichmäßig so gestreckt, dass die Schicht insgesamt so lange dauert, wie die Formel sagt.
+      const accelerationTime = (weights[typeCount+2] || 0) * (layer.Ba || 0), fullDuration = this.layerDuration(layer), stretch = fullDuration - accelerationTime > 0.01 ? fullDuration/(fullDuration - accelerationTime) : 1;
+      if (Math.abs(stretch - 1) > 1e-6) for (const pointTimes of layer._pointTimes) for (let j = 0; j < pointTimes.length; j++) pointTimes[j] *= stretch; }
+    this.setPalette(this.spoolColours);        // je Bahn steht die Nummer ihres Filaments in layer.pf
+    const vertices = new Float32Array(segmentCount*8), filamentIds = new Uint8Array(segmentCount*2); let vertexOffset = 0, filamentOffset = 0;
+    model.layers.forEach((layer, layerIndex) => { const duration = Math.max(this.layerDuration(layer), 0.001), z = layer.z;
+      layer.paths.forEach((path, pathIndex) => { const pointTimes = layer._pointTimes[pathIndex], filament = Math.min(15, (layer.pf && layer.pf[pathIndex]) || 0);
+        for (let j = 0; j + 1 < pointTimes.length; j++) { const offset = j*8; filamentIds[filamentOffset++] = filament; filamentIds[filamentOffset++] = filament;
+          vertices[vertexOffset++] = path[offset]; vertices[vertexOffset++] = path[offset+1]; vertices[vertexOffset++] = z; vertices[vertexOffset++] = layerIndex + Math.min(pointTimes[j]/duration, 0.9999);
+          vertices[vertexOffset++] = path[offset+8]; vertices[vertexOffset++] = path[offset+9]; vertices[vertexOffset++] = z; vertices[vertexOffset++] = layerIndex + Math.min(pointTimes[j+1]/duration, 0.9999); } }); });
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.modelBuffer); gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW); this.modelVertexCount = segmentCount*2;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.filamentBuffer); gl.bufferData(gl.ARRAY_BUFFER, filamentIds, gl.STATIC_DRAW);
+    const [minX, minY, maxX, maxY] = model.bbox, height = model.height || 1;
+    this.radius = Math.hypot(maxX-minX, maxY-minY, height)/2 + 5;
+    if (this.centeredForModel !== model) { this.center = [(minX+maxX)/2, (minY+maxY)/2, height/2]; this.homeCenter = this.center.slice(); this.centeredForModel = model; }   // Verschieben bleibt beim Nachregeln erhalten
+    // Druckbett: so groß wie das des Druckers (aus dem G-Code, "printable_area"), Raster alle 10 mm. Fehlt die Angabe,
+    // ein Feld rund um das Teil.
+    const bed = model.conditions && model.conditions.bed;
+    const gridVertices = [], [bedMinX, bedMinY, bedMaxX, bedMaxY] = bed || [Math.floor((minX-15)/10)*10, Math.floor((minY-15)/10)*10, Math.ceil((maxX+15)/10)*10, Math.ceil((maxY+15)/10)*10];
+    for (let x = bedMinX; x < bedMaxX; x += 10) gridVertices.push(x, bedMinY, 0, 0, x, bedMaxY, 0, 0);
+    for (let y = bedMinY; y < bedMaxY; y += 10) gridVertices.push(bedMinX, y, 0, 0, bedMaxX, y, 0, 0);
+    gridVertices.push(bedMaxX, bedMinY, 0, 0, bedMaxX, bedMaxY, 0, 0, bedMinX, bedMaxY, 0, 0, bedMaxX, bedMaxY, 0, 0);          // Rand genau an der Bettkante
+    this.bedRadius = Math.max(...[[bedMinX, bedMinY], [bedMaxX, bedMinY], [bedMinX, bedMaxY], [bedMaxX, bedMaxY]].map(corner => Math.hypot(corner[0]-(minX+maxX)/2, corner[1]-(minY+maxY)/2))) + 30;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.gridBuffer); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(gridVertices), gl.STATIC_DRAW); this.gridVertexCount = gridVertices.length/4;
+    this.groundRect = [bedMinX, bedMinY, bedMaxX, bedMaxY];
+    if (this.isSolid) this.updateSolidGeometry();
+    this.draw();
+  }
+  // Farbe je Filament: zuerst die echte Spulenfarbe, wie der Drucker sie meldet (spoolColours, Index = Filamentnummer im
+  // Slicer ab 0), sonst die im Slicer eingestellte Farbe aus dem G-Code, sonst Grün. Sehr dunkle Farben werden etwas
+  // angehoben, sonst wäre schwarzes Filament auf dem dunklen Grund nicht zu erkennen.
+  setPalette(spoolColours) {
+    this.spoolColours = spoolColours || [];
+    const slicerColours = (this.model && this.model.conditions && this.model.conditions.colours) || [], isHexColour = colour => /^#[0-9a-f]{6}/i.test(colour || "");
+    this.paletteSources = [];
+    for (let i = 0; i < 16; i++) { const colour = isHexColour(this.spoolColours[i]) ? this.spoolColours[i] : isHexColour(slicerColours[i]) ? slicerColours[i] : "#10994a";
+      this.paletteSources.push(isHexColour(this.spoolColours[i]) ? "Drucker" : isHexColour(slicerColours[i]) ? "Slicer" : "keine Angabe");
+      for (let channel = 0; channel < 3; channel++) this.palette[i*3+channel] = 0.09 + 0.91*parseInt(colour.substr(1+2*channel, 2), 16)/255; }
+  }
+  // Dauer einer Schicht: Grundzeit je Linienart mal ihr Faktor, plus Eckenanteil und Bahnanfänge
+  layerFeatures(layer) { return (timingMode === "a" ? layer.Ta : layer.Tb).concat([timingMode === "a" ? layer.As : layer.Bd, layer.P, timingMode === "a" ? 0 : (layer.Ba || 0)]); }
+  // Dauer einer Schicht. Die erste Schicht hat zusätzlich einen eigenen Faktor (firstLayerFactor, vom Server je Druckbedingung gelernt).
+  layerDuration(layer) { const features = this.layerFeatures(layer), weights = this.weights; let seconds = 0; for (let i = 0; i < features.length; i++) seconds += features[i]*weights[i];
+    return this.layers && layer === this.layers[0] ? seconds * (this.firstLayerFactor || 1) : seconds; }
+  // Nummer des Filaments, das beim Fortschritt progress (Schichtnummer + Anteil der Schichtzeit) gedruckt wird.
+  // Während einer Leerfahrt zählt schon das Filament der Bahn, zu der die Düse unterwegs ist.
+  filamentAtProgress(progress) {
+    const layerIndex = Math.max(0, Math.min(this.layers.length - 1, Math.floor(progress))), layer = this.layers[layerIndex];
+    if (!layer || !layer.paths.length || !layer.pf) return 0;
+    const time = Math.max(0, Math.min(1, progress - layerIndex)) * this.layerDuration(layer); let pathIndex = 0;
+    while (pathIndex < layer.paths.length - 1) { const pointTimes = layer._pointTimes[pathIndex]; if (time <= pointTimes[pointTimes.length-1]) break; pathIndex++; }
+    return Math.min(15, layer.pf[pathIndex] || 0); }
+  // Position der Duese in Schicht layerIndex zum Anteil fraction (0..1) der Schichtzeit
+  nozzlePositionAt(layerIndex, fraction) {
+    const layer = this.layers[layerIndex]; if (!layer || !layer.paths.length) return null;
+    const time = fraction * this.layerDuration(layer); let lastPoint = null, lastTime = 0;
+    for (let pathIndex = 0; pathIndex < layer.paths.length; pathIndex++) { const path = layer.paths[pathIndex], pointTimes = layer._pointTimes[pathIndex];
+      if (time < pointTimes[0]) {         // Leerfahrt zur nächsten Bahn: auf gerader Linie dorthin fahren statt zu springen
+        if (!lastPoint) {     // Anfang der Schicht: vom Ende der vorigen Schicht herüberfahren (dauert so lange wie die Leerfahrt davor)
+          const previousLayer = layerIndex > 0 && this.layers[layerIndex-1], previousPath = previousLayer && previousLayer.paths.length && previousLayer.paths[previousLayer.paths.length-1];
+          if (!previousPath || !(pointTimes[0] > 0)) return [path[0], path[1], layer.z];
+          const linear = Math.max(0, Math.min(1, time/pointTimes[0])), eased = linear*linear*(3 - 2*linear), startX = previousPath[previousPath.length-8], startY = previousPath[previousPath.length-7];
+          return [startX + (path[0]-startX)*eased, startY + (path[1]-startY)*eased, previousLayer.z + (layer.z-previousLayer.z)*eased]; }
+        const travelFraction = pointTimes[0] > lastTime ? Math.max(0, (time - lastTime)/(pointTimes[0] - lastTime)) : 1;
+        return [lastPoint[0]+(path[0]-lastPoint[0])*travelFraction, lastPoint[1]+(path[1]-lastPoint[1])*travelFraction, layer.z]; }
+      for (let j = 0; j + 1 < pointTimes.length; j++)
+        if (time <= pointTimes[j+1]) { const offset = j*8, segmentFraction = pointTimes[j+1] > pointTimes[j] ? (time-pointTimes[j])/(pointTimes[j+1]-pointTimes[j]) : 1;
+          return [path[offset]+(path[offset+8]-path[offset])*segmentFraction, path[offset+1]+(path[offset+9]-path[offset+1])*segmentFraction, layer.z]; }
+      lastPoint = [path[path.length-8], path[path.length-7], layer.z]; lastTime = pointTimes[pointTimes.length-1];
+    }
+    return lastPoint;
+  }
+  // withFilament = true: Filamentnummer je Ecke aus filamentBuffer (nur für die Bahnen); sonst fest 0
+  bindLineBuffer(buffer, withFilament) { const gl = this.gl;
+    if (withFilament) { gl.bindBuffer(gl.ARRAY_BUFFER, this.filamentBuffer); gl.enableVertexAttribArray(this.filamentAttribute); gl.vertexAttribPointer(this.filamentAttribute, 1, gl.UNSIGNED_BYTE, false, 1, 0); }
+    else { gl.disableVertexAttribArray(this.filamentAttribute); gl.vertexAttrib1f(this.filamentAttribute, 0); }
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.enableVertexAttribArray(this.positionAttribute); gl.vertexAttribPointer(this.positionAttribute, 3, gl.FLOAT, false, 16, 0);
+    gl.enableVertexAttribArray(this.progressAttribute); gl.vertexAttribPointer(this.progressAttribute, 1, gl.FLOAT, false, 16, 12); }
+// ---- Körper-Ansicht: jede Bahn als Strang in echter Breite und Schichthöhe, beleuchtet, mit Schattenwurf
+  initSolidRendering() {
+    const gl = this.gl;
+    this.canDrawSolid = !!gl.getExtension("OES_element_index_uint");
+    if (!this.canDrawSolid) return;
+    const buildProgram = (vertexSource, fragmentSource) => { const program = gl.createProgram();
+      for (const [shaderType, source] of [[gl.VERTEX_SHADER, vertexSource], [gl.FRAGMENT_SHADER, fragmentSource]]) { const shader = gl.createShader(shaderType);
+        gl.shaderSource(shader, source); gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(shader)); gl.attachShader(program, shader); }
+      gl.bindAttribLocation(program, 0, "a_position"); gl.bindAttribLocation(program, 1, "a_progress"); gl.bindAttribLocation(program, 2, "a_normal"); gl.bindAttribLocation(program, 3, "a_filament");
+      gl.linkProgram(program); return program; };
+    const uniformLocations = (program, names) => { const locations = {}; for (const name of names) locations[name] = gl.getUniformLocation(program, name); return locations; };
+    // Durchgang 1: Tiefe aus Sicht der Lichtquelle (Schattenkarte), Tiefe in die vier Farbkanäle verpackt
+    this.depthProgram = buildProgram(`attribute vec3 a_position; attribute float a_progress; uniform mat4 u_lightViewProjection; uniform vec3 u_offset; varying float v_progress;
+        void main(){ gl_Position = u_lightViewProjection*vec4(a_position + u_offset,1.0); v_progress = a_progress; }`,
+      `precision highp float; varying float v_progress; uniform float u_estimatedProgress;
+        void main(){ if (v_progress >= u_estimatedProgress) discard;
+          vec4 packedDepth = fract(gl_FragCoord.z*vec4(1.0,255.0,65025.0,16581375.0)); packedDepth -= packedDepth.yzww*vec4(1.0/255.0,1.0/255.0,1.0/255.0,0.0); gl_FragColor = packedDepth; }`);
+    this.depthUniforms = uniformLocations(this.depthProgram, ["u_lightViewProjection", "u_estimatedProgress", "u_offset"]);
+    // Durchgang 2: Beleuchtung (Grundhelligkeit + gerichtetes Licht + leichter Glanz) und Schatten aus der Karte
+    this.solidProgram = buildProgram(`attribute vec3 a_position; attribute float a_progress, a_filament; attribute vec3 a_normal; uniform mat4 u_viewProjection, u_lightViewProjection; uniform vec3 u_palette[24], u_offset;
+        varying vec3 v_normal, v_worldPosition, v_color; varying float v_progress; varying vec4 v_lightSpacePosition;
+        void main(){ vec3 worldPosition = a_position + u_offset;          // u_offset verschiebt nur das Düsenmodell an seinen Ort
+          gl_Position = u_viewProjection*vec4(worldPosition,1.0); v_lightSpacePosition = u_lightViewProjection*vec4(worldPosition,1.0); v_normal = a_normal; v_worldPosition = worldPosition; v_progress = a_progress;
+          v_color = u_palette[int(a_filament + 0.5)]; }`,
+      `precision highp float; varying vec3 v_normal, v_worldPosition, v_color; varying float v_progress; varying vec4 v_lightSpacePosition;
+        uniform vec3 u_lightDirection, u_eyePosition; uniform sampler2D u_shadowMap; uniform float u_completedLayers, u_estimatedProgress, u_shadowTexelSize, u_shadowBias, u_detailLevel, u_glowSpan; uniform int u_surfaceKind;
+        float depthAt(vec2 uv){ return dot(texture2D(u_shadowMap, uv), vec4(1.0,1.0/255.0,1.0/65025.0,1.0/16581375.0)); }
+        float shadow(float diffuse){ vec3 shadowCoord = v_lightSpacePosition.xyz/v_lightSpacePosition.w*0.5+0.5;
+          if (shadowCoord.x < 0.0 || shadowCoord.x > 1.0 || shadowCoord.y < 0.0 || shadowCoord.y > 1.0 || shadowCoord.z > 1.0) return 1.0;
+          float bias = u_shadowBias*(1.0 + 2.5*(1.0-diffuse))*(1.0 + 5.0*(1.0-u_detailLevel)), litSamples = 0.0;   // aus der Ferne keine Schatten von Bahn zu Bahn
+          for (int i = -2; i <= 2; i++) for (int j = -2; j <= 2; j++)      // 25 Proben: weiche statt stufiger Schattenkante
+            litSamples += (shadowCoord.z - bias > depthAt(shadowCoord.xy + vec2(float(i), float(j))*u_shadowTexelSize)) ? 0.0 : 1.0;
+          return litSamples/25.0; }
+        void main(){ vec3 base;
+          if (u_surfaceKind == 1) base = vec3(0.13,0.15,0.17);
+          else if (u_surfaceKind == 2) base = vec3(0.20,0.20,0.215);        // Düse: mattes Schwarz (so hell, dass Kegel und Sechskant erkennbar bleiben)
+          else if (u_surfaceKind == 3) base = v_color;                      // Filamentfaden, der oben in die Düse läuft: Farbe des gerade gedruckten Filaments
+          else { if (v_progress >= u_estimatedProgress) discard; base = v_color; }       // Filamentfarbe, auch in der laufenden Schicht (früher aufgehellt)
+          // v_normal.xy: quer zur Bahn, Länge = Lage zwischen Mitte (0) und Kante (1); v_normal.z: 1 = Oberseite, 0 = Unterkante.
+          // Oberseite eben (zeigt nach oben), erst im äußeren Fünftel zur Kante hin gerundet; Flanken zeigen zur Seite.
+          float across = length(v_normal.xy); vec2 crossDirection = across > 0.0001 ? v_normal.xy/across : vec2(0.0);
+          float edge = smoothstep(0.80, 1.0, across);
+          vec3 nearNormal = normalize(vec3(crossDirection*edge*1.3, mix(0.12, 1.0, clamp(v_normal.z, 0.0, 1.0))));
+          // Aus der Ferne ist eine Bahn schmaler als ein Bildpunkt. Helle Oberseite und dunkle Flanke würden dann zu
+          // Wellenmustern (Moiré). Deshalb geht die Beleuchtung dort in ein weiches Profil ohne Sprung über:
+          // Flanke und Kante der Oberseite gleich hell, zur Bahnmitte hin sanft nach oben gedreht. u_detailLevel: 1 = nah, 0 = fern.
+          vec3 farNormal = normalize(vec3(crossDirection*across*0.9, 0.62 + 0.38*(1.0-across)*clamp(v_normal.z, 0.0, 1.0)));
+          vec3 normal = u_surfaceKind >= 2 ? normalize(v_normal) : normalize(mix(farNormal, nearNormal, u_detailLevel));      // die Düse hat gewöhnliche Flächenrichtungen
+          float diffuse = max(dot(normal, u_lightDirection), 0.0), shadowFactor = shadow(diffuse);
+          vec3 halfVector = normalize(u_lightDirection + normalize(u_eyePosition - v_worldPosition)); float specular = u_surfaceKind == 1 ? 0.0 : u_surfaceKind == 2 ? pow(max(dot(normal, halfVector), 0.0), 5.0)*0.10 : pow(max(dot(normal, halfVector), 0.0), 24.0)*0.22*u_detailLevel;
+          vec3 color = base*(0.42 + 0.58*diffuse*(0.25 + 0.75*shadowFactor)) + vec3(specular*shadowFactor);
+          if (u_surfaceKind == 0) {      // frisch Gedrucktes glüht aus sich heraus (auch im Schatten) und kühlt auf die Filamentfarbe ab
+            float heat = u_glowSpan > 0.0 ? clamp(1.0 - (u_estimatedProgress - v_progress)/u_glowSpan, 0.0, 1.0) : 0.0;
+          vec3 hot = vec3(1.0,0.12,0.03);          // frisch gedruckt: rot, dann gleitend zur Filamentfarbe
+            color = mix(color, hot*(0.80 + 0.20*diffuse), smoothstep(0.0, 1.0, heat)); }
+          gl_FragColor = vec4(color, 1.0);
+ }`);
+    this.solidUniforms = uniformLocations(this.solidProgram, ["u_viewProjection", "u_lightViewProjection", "u_lightDirection", "u_eyePosition", "u_shadowMap", "u_completedLayers", "u_estimatedProgress", "u_shadowTexelSize", "u_surfaceKind", "u_shadowBias", "u_detailLevel", "u_palette", "u_offset", "u_glowSpan"]);
+    this.solidGeometryBuffer = gl.createBuffer(); this.solidProgressBuffer = gl.createBuffer(); this.solidFilamentBuffer = gl.createBuffer(); this.solidLineKindBuffer = gl.createBuffer(); this.solidIndexBuffer = gl.createBuffer(); this.groundBuffer = gl.createBuffer();
+    this.shadowMapSize = 2048; this.lightDirection = normalize([-0.42, -0.58, 0.70]);     // Richtung zur Lichtquelle
+    // Düsenmodell in echter Größe (Millimeter), Spitze im Ursprung: flache Spitze (1 mm), Kegel, Sechskant zum
+    // Anziehen, darüber der Schaft. Kegel und Schaft sind Drehkörper mit weichen Kanten, der Sechskant hat ebene Flächen.
+    { const FILAMENT_STRAND_LENGTH = 28;      // sichtbare Länge des Fadens über der Düse in Millimetern
+      const nozzleVertices = [], addTriangle = (cornerA, cornerB, cornerC, normalA, normalB, normalC) => { nozzleVertices.push(...cornerA, ...normalA, ...cornerB, ...normalB, ...cornerC, ...normalC); };
+      const addRing = (startRadius, startZ, endRadius, endZ, sides, isSmooth) => { const deltaZ = endZ-startZ, deltaRadius = endRadius-startRadius, slantLength = Math.hypot(deltaZ, deltaRadius) || 1, normalRadial = deltaZ/slantLength, normalZ = -deltaRadius/slantLength;
+        for (let i = 0; i < sides; i++) { const startAngle = i/sides*2*Math.PI, endAngle = (i+1)/sides*2*Math.PI, middleAngle = (startAngle+endAngle)/2;
+          const cosStart = Math.cos(startAngle), sinStart = Math.sin(startAngle), cosEnd = Math.cos(endAngle), sinEnd = Math.sin(endAngle);
+          const startNormal = isSmooth ? [cosStart*normalRadial, sinStart*normalRadial, normalZ] : [Math.cos(middleAngle)*normalRadial, Math.sin(middleAngle)*normalRadial, normalZ], endNormal = isSmooth ? [cosEnd*normalRadial, sinEnd*normalRadial, normalZ] : startNormal;
+          const firstEdgeStart = [cosStart*startRadius, sinStart*startRadius, startZ], firstEdgeEnd = [cosEnd*startRadius, sinEnd*startRadius, startZ], secondEdgeEnd = [cosEnd*endRadius, sinEnd*endRadius, endZ], secondEdgeStart = [cosStart*endRadius, sinStart*endRadius, endZ];
+          addTriangle(firstEdgeStart, firstEdgeEnd, secondEdgeEnd, startNormal, endNormal, endNormal); addTriangle(firstEdgeStart, secondEdgeEnd, secondEdgeStart, startNormal, endNormal, startNormal); } };
+      addRing(0, 0, 0.5, 0, 24, true);            // Stirnfläche der Spitze (zeigt nach unten)
+      addRing(0.5, 0, 3.0, 2.6, 24, true);        // Kegel
+      addRing(3.0, 2.6, 3.0, 3.4, 24, true);      // Bund
+      addRing(3.0, 3.4, 4.04, 3.4, 6, false);     // Unterseite des Sechskants (Schlüsselweite 7)
+      addRing(4.04, 3.4, 4.04, 7.4, 6, false);    // Sechskant
+      addRing(4.04, 7.4, 3.0, 7.4, 6, false);     // Oberseite des Sechskants
+      addRing(3.0, 7.4, 3.0, 13.0, 24, true);     // Schaft
+      addRing(3.0, 13.0, 0, 13.0, 24, true);      // Deckel
+      this.nozzleVertexCount = nozzleVertices.length/6;
+      // Filamentfaden (1,75 mm dick), der oben in die Düse läuft. Er liegt im selben Puffer hinter der Düse und wird
+      // getrennt gezeichnet, weil er die Farbe des gerade gedruckten Filaments bekommt.
+      addRing(0.875, 13.0, 0.875, 13.0 + FILAMENT_STRAND_LENGTH, 16, true);      // Faden
+      addRing(0.875, 13.0 + FILAMENT_STRAND_LENGTH, 0, 13.0 + FILAMENT_STRAND_LENGTH, 16, true);      // oberes Ende
+      this.strandVertexCount = nozzleVertices.length/6 - this.nozzleVertexCount;
+      this.nozzleBuffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.nozzleBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(nozzleVertices), gl.STATIC_DRAW); }
+    this.shadowMapTexture = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.shadowMapTexture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, this.shadowMapSize, this.shadowMapSize, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    for (const [parameter, value] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+      gl.texParameteri(gl.TEXTURE_2D, parameter, value);
+    const depthRenderbuffer = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, depthRenderbuffer);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, this.shadowMapSize, this.shadowMapSize);
+    this.shadowFramebuffer = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFramebuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.shadowMapTexture, 0);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depthRenderbuffer);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(this.lineProgram);
+  }
+  // Geometrie einmal je Druck aufbauen (aufwendig), den Fortschrittswert je Ecke bei jeder Nachregelung erneuern (billig).
+  // Eine Bahn ist ein durchgehender Strang. Knicke ab etwa 10 Grad werden mit einem kleinen Bogen abgerundet (im echten
+  // Druck verschleift das Material die Ecke), flachere bekommen einen gemeinsamen Querschnitt auf Gehrung. Nur an sehr
+  // scharfen Kehren und an den Bahnenden gibt es einen eigenen, geraden Abschluss mit Deckel.
+  updateSolidGeometry() {
+    const gl = this.gl, model = this.model; if (!this.canDrawSolid || !model) return;
+    let segmentCount = 0, pointCount = 0; for (const layer of model.layers) for (const path of layer.paths) { segmentCount += path.length/8 - 1; pointCount += path.length/8; }
+    if (segmentCount > 450000) { this.solidIndexCount = 0; this.solidNote = "Dieser Druck hat zu viele Bahnen für die Körper-Ansicht."; return; }
+    this.solidNote = "";
+    if (this.solidBuiltForModel !== model) {
+      const nozzleDiameter = parseFloat(model.conditions && model.conditions.nozzle) || 0.4;
+      // Zwei Durchläufe mit demselben Ablauf: erst zählen, dann mit passend großen Feldern aufbauen
+      let geometry = null, indices = null, pointRefs = null, sectionFilaments = null, sectionLineKinds = null, sectionCount = 0, indexCount = 0, useRounding = true, currentFilament = 0, currentLineKind = 0;
+      const lineKindsPresent = new Set();
+      // Halbrundes Bahnende: [Abstand vom Endpunkt in halben Bahnbreiten, Anteil der Breite], von außen nach innen
+      const ROUND_END = [1.36, 0.92, 0.47].map(angle => [Math.sin(angle), Math.cos(angle)]);
+      const buildGeometry = countOnly => {
+        sectionCount = 0; indexCount = 0; let pointNumber = 0, previousZ = 0;     // Zahl der Querschnitte, Index-Zähler, laufende Punktnummer
+        // Querschnitt an (x, y): (normalX, normalY) = Einheitsvektor quer zur Bahn, miterScale = Verlängerung der Gehrung, width = Breite,
+        // pointPosition = Lage auf der Bahn als Punktnummer mit Bruchteil (für den Fortschrittswert)
+        const addSection = (x, y, normalX, normalY, miterScale, width, topZ, bottomZ, isBridge, pointPosition) => {
+          if (countOnly) return sectionCount++;
+          // Je Ecke: Ort, dazu die Richtung quer zur Bahn (nach außen) und ob die Ecke oben (1) oder unten (0) liegt.
+          // Daraus rechnet die Beleuchtung das Profil einer echten Bahn: Oberseite eben, nur die Kanten gerundet.
+          // Fünf Ecken: Unterkante links, Oberkante links, Mitte, Oberkante rechts, Unterkante rechts.
+          // Die Oberkanten liegen um `sink` tiefer als die Mitte (flaches Dach). Wo sich Nachbarbahnen überlappen, lägen
+          // ihre Oberseiten sonst exakt auf gleicher Höhe und der Zufall (also der Zoom) entschiede, welche man sieht.
+          // So schneiden sie sich in einer festen Linie in der Mitte der Überlappung, und weil das echte Geometrie ist,
+          // glättet die Grafikkarte diese Naht. Die Unterkante liegt um denselben Betrag tiefer, damit zwischen den
+          // Schichten von der Seite kein Spalt entsteht. Die Beleuchtung behandelt die Oberseite weiter als eben.
+          const halfWidth = width/2*miterScale, topHalfWidth = halfWidth*(isBridge ? 0.55 : 1.0), sink = Math.min(0.03, (topZ - bottomZ)*0.2); let offset = sectionCount*30;
+          geometry[offset++] = x-normalX*halfWidth; geometry[offset++] = y-normalY*halfWidth; geometry[offset++] = bottomZ-sink; geometry[offset++] = -normalX; geometry[offset++] = -normalY; geometry[offset++] = 0;
+          geometry[offset++] = x-normalX*topHalfWidth; geometry[offset++] = y-normalY*topHalfWidth; geometry[offset++] = topZ-sink; geometry[offset++] = -normalX; geometry[offset++] = -normalY; geometry[offset++] = 1;
+          geometry[offset++] = x; geometry[offset++] = y; geometry[offset++] = topZ; geometry[offset++] = 0; geometry[offset++] = 0; geometry[offset++] = 1;
+          geometry[offset++] = x+normalX*topHalfWidth; geometry[offset++] = y+normalY*topHalfWidth; geometry[offset++] = topZ-sink; geometry[offset++] = normalX; geometry[offset++] = normalY; geometry[offset++] = 1;
+          geometry[offset++] = x+normalX*halfWidth; geometry[offset++] = y+normalY*halfWidth; geometry[offset++] = bottomZ-sink; geometry[offset++] = normalX; geometry[offset++] = normalY; geometry[offset++] = 0;
+          sectionFilaments[sectionCount] = currentFilament; sectionLineKinds[sectionCount] = currentLineKind; pointRefs[sectionCount] = pointPosition; return sectionCount++; };
+        const addCap = section => { if (countOnly) { indexCount += 9; return; } const firstCorner = section*5;
+          indices[indexCount++] = firstCorner; indices[indexCount++] = firstCorner+1; indices[indexCount++] = firstCorner+2;
+          indices[indexCount++] = firstCorner; indices[indexCount++] = firstCorner+2; indices[indexCount++] = firstCorner+3;
+          indices[indexCount++] = firstCorner; indices[indexCount++] = firstCorner+3; indices[indexCount++] = firstCorner+4; };
+        const linkSections = (fromSection, toSection) => { if (countOnly) { indexCount += 24; return; } const fromCorner = fromSection*5, toCorner = toSection*5;     // linke Flanke, zwei Dachhälften, rechte Flanke
+          for (let edge = 0; edge < 4; edge++) { indices[indexCount++] = fromCorner+edge; indices[indexCount++] = fromCorner+edge+1; indices[indexCount++] = toCorner+edge+1;
+            indices[indexCount++] = fromCorner+edge; indices[indexCount++] = toCorner+edge+1; indices[indexCount++] = toCorner+edge; } };
+        for (const layer of model.layers) { const layerHeight = Math.max(0.04, layer.h || (layer.z - previousZ) || 0.2), layerBottomZ = layer.z - layerHeight, pathCount = layer.paths.length || 1; previousZ = layer.z;
+          layer.paths.forEach((path, pathIndex) => { const pointCount = path.length/8, defaultWidth = (layer.pw && layer.pw[pathIndex]) || nozzleDiameter*1.1, segmentWidths = layer.sw && layer.sw[pathIndex];
+            const topZ = layer.z; currentFilament = Math.min(15, (layer.pf && layer.pf[pathIndex]) || 0);
+            const widthOf = segmentIndex => segmentWidths ? segmentWidths[segmentIndex] : defaultWidth;                 // Breite des Stücks von Punkt j nach j+1
+            const isBridgeSegment = segmentIndex => path[(segmentIndex+1)*8+7] === 5;                // dieses Stück ist eine Brücke
+            // Linientyp des Stücks von Punkt j nach j+1: fein aus layer.sk; ältere Modelle kennen nur die grobe Art je Punkt
+            const segmentLineKinds = layer.sk && layer.sk[pathIndex];
+            const lineKindOf = segmentIndex => Math.min(LINE_KINDS.length - 1, segmentLineKinds ? segmentLineKinds[segmentIndex] : (COARSE_TYPE_TO_LINE_KIND[path[(segmentIndex+1)*8+7]] ?? LINE_KIND_CUSTOM));
+            const bottomZFor = (width, isBridge) => isBridge ? topZ - width : layerBottomZ;
+            let previousDirX = 0, previousDirY = 0, previousLength = 0, lastSection = -1;        // Richtung und Länge des vorigen Stücks, letzter Querschnitt
+            for (let j = 0; j < pointCount; j++) { const x = path[j*8], y = path[j*8+1];
+              currentLineKind = lineKindOf(Math.min(j, pointCount-2)); if (!countOnly) lineKindsPresent.add(currentLineKind);
+              let nextDirX = 0, nextDirY = 0, nextLength = 0;
+              if (j < pointCount-1) { nextDirX = path[j*8+8]-x; nextDirY = path[j*8+9]-y; nextLength = Math.hypot(nextDirX, nextDirY);
+                if (nextLength > 1e-6) { nextDirX /= nextLength; nextDirY /= nextLength; } else { nextDirX = previousDirX || 1; nextDirY = previousDirY; } }
+              // Bahnanfang und Bahnende sind halbrund (das Material kommt aus einer runden Düse): Der Strang läuft
+              // über den Endpunkt hinaus in drei schmaler werdenden Stufen aus, die einem Halbkreis folgen.
+              const addRoundStart = (dirX, dirY, width, isBridge) => { const halfWidth = width/2, bottomZ = bottomZFor(width, isBridge); let previousSection = -1;
+                for (const [offsetFactor, widthScale] of ROUND_END) { const section = addSection(x-dirX*halfWidth*offsetFactor, y-dirY*halfWidth*offsetFactor, -dirY, dirX, widthScale, width, topZ, bottomZ, isBridge, pointNumber);
+                  if (previousSection < 0) addCap(section); else linkSections(previousSection, section); previousSection = section; }
+                const startSection = addSection(x, y, -dirY, dirX, 1, width, topZ, bottomZ, isBridge, pointNumber); linkSections(previousSection, startSection); return startSection; };
+              const addRoundEnd = (fromSection, dirX, dirY, width, isBridge) => { const halfWidth = width/2, bottomZ = bottomZFor(width, isBridge);
+                let endSection = addSection(x, y, -dirY, dirX, 1, width, topZ, bottomZ, isBridge, pointNumber); linkSections(fromSection, endSection);
+                for (let i = ROUND_END.length-1; i >= 0; i--) { const [offsetFactor, widthScale] = ROUND_END[i];
+                  const section = addSection(x+dirX*halfWidth*offsetFactor, y+dirY*halfWidth*offsetFactor, -dirY, dirX, widthScale, width, topZ, bottomZ, isBridge, pointNumber); linkSections(endSection, section); endSection = section; }
+                addCap(endSection); };
+              if (j === 0) lastSection = addRoundStart(nextDirX, nextDirY, widthOf(0), isBridgeSegment(0));
+              else if (j === pointCount-1) addRoundEnd(lastSection, previousDirX, previousDirY, widthOf(j-1), isBridgeSegment(j-1));
+              else { const turnCosine = previousDirX*nextDirX + previousDirY*nextDirY, width = (widthOf(j-1) + widthOf(j))/2, isBridge = isBridgeSegment(j-1) && isBridgeSegment(j), bottomZ = bottomZFor(width, isBridge);
+                const roundingReach = Math.min(0.6*width, 0.48*previousLength, 0.48*nextLength);        // wie weit vor und hinter dem Knick die Rundung beginnt
+                if (turnCosine <= -0.9) {     // fast vollständige Umkehr (über 155 Grad): beide Stücke bekommen ein eigenes rundes Ende
+                  addRoundEnd(lastSection, previousDirX, previousDirY, widthOf(j-1), isBridgeSegment(j-1));
+                  lastSection = addRoundStart(nextDirX, nextDirY, widthOf(j), isBridgeSegment(j)); }
+                else if (turnCosine > 0.985 || roundingReach < 0.03 || !useRounding) {      // kaum ein Knick (unter 10 Grad): gemeinsamer Querschnitt auf Gehrung
+                  let tangentX = previousDirX+nextDirX, tangentY = previousDirY+nextDirY; const tangentLength = Math.hypot(tangentX, tangentY); tangentX /= tangentLength; tangentY /= tangentLength;
+                  const miterX = -tangentY, miterY = tangentX, miterScale = 1/Math.max(miterX*(-nextDirY) + miterY*nextDirX, 0.5);
+                  const section = addSection(x, y, miterX, miterY, miterScale, width, topZ, bottomZ, isBridge, pointNumber); linkSections(lastSection, section); lastSection = section; }
+                else {               // Knick abrunden: kleiner Bogen vom Punkt A davor zum Punkt B dahinter
+                  const arcStartX = x-previousDirX*roundingReach, arcStartY = y-previousDirY*roundingReach,
+                    arcEndX = x+nextDirX*roundingReach, arcEndY = y+nextDirY*roundingReach,
+                    arcParts = turnCosine < -0.2 ? 6 : turnCosine < 0.64 ? 3 : 2;    // je stärker der Knick, desto feiner der Bogen
+                  const arcStartPosition = pointNumber - roundingReach/previousLength, arcEndPosition = pointNumber + roundingReach/nextLength;
+                  for (let i = 0; i <= arcParts; i++) { const blend = i/arcParts, inverseBlend = 1-blend;
+                    const curveX = inverseBlend*inverseBlend*arcStartX + 2*inverseBlend*blend*x + blend*blend*arcEndX, curveY = inverseBlend*inverseBlend*arcStartY + 2*inverseBlend*blend*y + blend*blend*arcEndY;
+                    let tangentX = inverseBlend*previousDirX + blend*nextDirX, tangentY = inverseBlend*previousDirY + blend*nextDirY; const tangentLength = Math.hypot(tangentX, tangentY) || 1; tangentX /= tangentLength; tangentY /= tangentLength;
+                    const section = addSection(curveX, curveY, -tangentY, tangentX, 1, width, topZ, bottomZ, isBridge, arcStartPosition + (arcEndPosition-arcStartPosition)*blend); linkSections(lastSection, section); lastSection = section; } } }
+              previousDirX = nextDirX; previousDirY = nextDirY; previousLength = nextLength; pointNumber++; } }); } };
+      buildGeometry(true);
+      if (sectionCount > 1800000) { useRounding = false; buildGeometry(true); }      // sehr große Drucke: ohne Rundung, sonst reicht der Grafikspeicher nicht
+      geometry = new Float32Array(sectionCount*30); indices = new Uint32Array(indexCount); pointRefs = new Float64Array(sectionCount); sectionFilaments = new Uint8Array(sectionCount); sectionLineKinds = new Uint8Array(sectionCount);
+      buildGeometry(false);
+      const cornerLineKinds = new Uint8Array(sectionCount*5); for (let i = 0; i < sectionCount; i++) cornerLineKinds.fill(sectionLineKinds[i], i*5, i*5+5);       // Linientyp je Ecke
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.solidLineKindBuffer); gl.bufferData(gl.ARRAY_BUFFER, cornerLineKinds, gl.STATIC_DRAW);
+      this.lineKindsPresent = [...lineKindsPresent].sort((a, b) => a - b);
+      const cornerFilaments = new Uint8Array(sectionCount*5); for (let i = 0; i < sectionCount; i++) cornerFilaments.fill(sectionFilaments[i], i*5, i*5+5);       // Filament je Ecke
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.solidFilamentBuffer); gl.bufferData(gl.ARRAY_BUFFER, cornerFilaments, gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.solidGeometryBuffer); gl.bufferData(gl.ARRAY_BUFFER, geometry, gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.solidIndexBuffer); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+      const [groundMinX, groundMinY, groundMaxX, groundMaxY] = this.groundRect, groundZ = -0.03;
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.groundBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([groundMinX,groundMinY,groundZ,0,0,1, groundMaxX,groundMinY,groundZ,0,0,1, groundMaxX,groundMaxY,groundZ,0,0,1, groundMinX,groundMinY,groundZ,0,0,1, groundMaxX,groundMaxY,groundZ,0,0,1, groundMinX,groundMaxY,groundZ,0,0,1]), gl.STATIC_DRAW);
+      this.solidBuiltForModel = model; this.solidIndexCount = indexCount; this.sectionPointRefs = pointRefs; this.pointCount = pointCount; this.updateLineKindLegend();      // erst hier: die Legende zeigt sich nur, wenn es einen Körper gibt
+    }
+    // Fortschrittswert je Punkt, dann auf die vier Ecken jedes Querschnitts verteilen
+    const pointProgress = new Float32Array(this.pointCount); let pointIndex = 0;
+    model.layers.forEach((layer, layerIndex) => { const duration = Math.max(this.layerDuration(layer), 0.001);
+      layer.paths.forEach((path, pathIndex) => { const pointTimes = layer._pointTimes[pathIndex]; for (let j = 0; j < pointTimes.length; j++) pointProgress[pointIndex++] = layerIndex + Math.min(pointTimes[j]/duration, 0.9999); }); });
+    const sectionRefs = this.sectionPointRefs, cornerProgress = new Float32Array(sectionRefs.length*5), lastPointIndex = this.pointCount - 1;
+    for (let sectionIndex = 0; sectionIndex < sectionRefs.length; sectionIndex++) { const pointRef = sectionRefs[sectionIndex], lowerPoint = Math.max(0, Math.min(lastPointIndex, Math.floor(pointRef))), fraction = pointRef - lowerPoint;
+      const progress = fraction > 0 && lowerPoint < lastPointIndex ? pointProgress[lowerPoint] + (pointProgress[lowerPoint+1] - pointProgress[lowerPoint])*fraction : pointProgress[lowerPoint];     // zwischen zwei Punkten: anteilig
+      cornerProgress[sectionIndex*5] = cornerProgress[sectionIndex*5+1] = cornerProgress[sectionIndex*5+2] = cornerProgress[sectionIndex*5+3] = cornerProgress[sectionIndex*5+4] = progress; }
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.solidProgressBuffer); gl.bufferData(gl.ARRAY_BUFFER, cornerProgress, gl.DYNAMIC_DRAW);
+  }
+  setSolidMode(enabled, showGhost, colourByLineKind) { this.isSolid = enabled && this.canDrawSolid; this.showGhost = !!showGhost; this.colourByLineKind = !!colourByLineKind;
+    if (this.isSolid) this.updateSolidGeometry(); this.updateLineKindLegend(); this.draw(); }
+  // Legende der Ansicht "Linientyp": nur die Linientypen, die in diesem Druck vorkommen
+  updateLineKindLegend() { const legend = this.canvas.parentElement && this.canvas.parentElement.querySelector(".kindLegend"); if (!legend) return;
+    const isShown = this.isSolid && this.colourByLineKind && this.solidIndexCount > 0 && (this.lineKindsPresent || []).length > 0; legend.hidden = !isShown;
+    if (isShown) legend.innerHTML = this.lineKindsPresent.map(number => `<span><i style="background:${LINE_KINDS[number].colour}"></i>${LINE_KINDS[number].name}</span>`).join(""); }
+  bindNozzleBuffer(withNormals) { const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.nozzleBuffer); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
+    if (withNormals) { gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 24, 12); } else gl.disableVertexAttribArray(2);
+    gl.disableVertexAttribArray(1); gl.vertexAttrib1f(1, -1); gl.disableVertexAttribArray(3); gl.vertexAttrib1f(3, 0); }
+  bindSolidBuffers(withNormals) { const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.solidGeometryBuffer); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
+    if (withNormals) { gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 24, 12);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.colourByLineKind ? this.solidLineKindBuffer : this.solidFilamentBuffer); gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 1, gl.UNSIGNED_BYTE, false, 1, 0); }
+    else { gl.disableVertexAttribArray(2); gl.disableVertexAttribArray(3); }
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.solidProgressBuffer); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 4, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.solidIndexBuffer); }
+  draw() {
+    const gl = this.gl, canvas = this.canvas; if (!gl || !this.layers) return;
+    const distance = this.radius*2.7*this.zoom, center = this.center;
+    // Wie im echten Drucker bleibt die Düse auf fester Höhe, und das Bett fährt mit dem Teil nach unten. Die feste Höhe
+    // ist die Gesamthöhe des Teils: Am Ende des Drucks steht das Bett also bei null und alles sieht aus wie bisher,
+    // am Anfang steht es knapp unter der Düse. bedOffsetZ verschiebt Bett und Teil; die Düse bekommt denselben Versatz und
+    // steht dadurch still. Zwischen zwei Schichten sinkt das Bett während der Leerfahrt um eine Schichthöhe.
+    const layerCount = this.layers.length, topZ = this.model.height || 0;
+    const nozzleZ = this.nozzlePosition ? this.nozzlePosition[2] : this.estimatedProgress >= layerCount ? topZ : (this.layers[Math.max(0, Math.min(layerCount - 1, Math.floor(this.estimatedProgress)))].z || 0);
+    // Ausnahme: Beim A1 und A1 mini fährt das Bett vor und zurück, nicht in der Höhe; dort steigt die Düse.
+    const isBedSlinger = /\bA1\b/i.test((this.model.conditions && this.model.conditions.printer_model) || "");
+    const bedOffsetZ = isBedSlinger ? 0 : topZ - nozzleZ;
+    // Wie viele Bildpunkte eine 0,2 mm hohe Bahn im Bild einnimmt. Darunter (fern) wird die Körper-Ansicht geglättet:
+    // weichere Beleuchtung (u_detailLevel) und ein intern 1,6-fach feiner gerechnetes Bild, das der Browser wieder verkleinert.
+    let pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    const pixelsPerStrand = 0.2 * canvas.clientHeight*pixelRatio / (2*distance*Math.tan(this.fieldOfView/2)), detailLevel = Math.max(0, Math.min(1, (pixelsPerStrand - 1.5)/3));
+    if (this.isSolid && detailLevel < 0.5) pixelRatio *= Math.min(1.6, 4096/Math.max(canvas.clientWidth*pixelRatio, canvas.clientHeight*pixelRatio, 1));
+    const width = Math.round(canvas.clientWidth*pixelRatio), height = Math.round(canvas.clientHeight*pixelRatio);
+    if (!width || !height) return;
+    if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+    const eyePosition = [center[0] + distance*Math.cos(this.elevation)*Math.cos(this.azimuth), center[1] + distance*Math.cos(this.elevation)*Math.sin(this.azimuth), center[2] + distance*Math.sin(this.elevation)];
+    // Tiefenbereich eng um das Teil: je enger, desto feiner unterscheidet die Grafikkarte Höhen (wichtig aus der Ferne)
+    const reachRadius = Math.max(this.radius*2.2, this.bedRadius || 0) + Math.hypot(center[0]-this.homeCenter[0], center[1]-this.homeCenter[1], center[2]-this.homeCenter[2]);
+    const viewProjection = Matrix.multiply(Matrix.perspective(this.fieldOfView, width/height, Math.max(distance - reachRadius, distance/40, 0.05), distance + reachRadius), Matrix.lookAt(eyePosition, center, [0, 0, 1]));
+    const drawSolid = this.isSolid && this.solidIndexCount > 0;
+    let lightMatrix = null;
+    gl.enable(gl.DEPTH_TEST);
+    const cameraKey = drawSolid ? [center[0], center[1], center[2], distance, this.azimuth, this.elevation, Math.floor(this.estimatedProgress)].join() : "";
+    const isShadowMapFresh = drawSolid && this.shadowMapKey === cameraKey && !this.nozzlePosition && performance.now() - (this.shadowMapTime || 0) < 400;    // mit Düse bei jedem Bild neu: ihr Schatten muss genau mitwandern
+    if (isShadowMapFresh) lightMatrix = this.shadowMapLightMatrix;
+    if (drawSolid && !isShadowMapFresh) {   // Schattenkarte: der bisher gedruckte Teil aus Sicht der Lichtquelle (nicht bei jedem Bild neu)
+      // Ausschnitt der Schattenkarte: der sichtbare Bereich plus der Umkreis, aus dem ein Teil seinen Schatten noch
+      // ins Bild werfen kann. Der Schatten ist so lang wie das Teil hoch ist, mal Schräge des Lichts.
+      const radius = this.radius, lightDirection = this.lightDirection;
+      const printedTopZ = this.layers[Math.min(this.layers.length - 1, Math.max(0, Math.floor(this.estimatedProgress)))].z || 0;
+      const shadowReach = printedTopZ * Math.hypot(lightDirection[0], lightDirection[1]) / lightDirection[2];
+      const shadowHalfSize = Math.min(radius*1.6, Math.max(distance*0.9, 6) + shadowReach*1.1 + 2);
+      lightMatrix = Matrix.multiply(Matrix.orthographic(-shadowHalfSize, shadowHalfSize, -shadowHalfSize, shadowHalfSize, radius*0.5, radius*6), Matrix.lookAt([center[0]+lightDirection[0]*radius*3, center[1]+lightDirection[1]*radius*3, center[2]+lightDirection[2]*radius*3], center, [0, 0, 1]));
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFramebuffer); gl.viewport(0, 0, this.shadowMapSize, this.shadowMapSize);
+      gl.clearColor(1, 1, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND);
+      gl.useProgram(this.depthProgram); gl.uniformMatrix4fv(this.depthUniforms.u_lightViewProjection, false, lightMatrix); gl.uniform1f(this.depthUniforms.u_estimatedProgress, this.estimatedProgress);
+      gl.uniform3f(this.depthUniforms.u_offset, 0, 0, bedOffsetZ);
+      this.bindSolidBuffers(false); gl.drawElements(gl.TRIANGLES, this.solidIndexCount, gl.UNSIGNED_INT, 0);
+      if (this.nozzlePosition) {
+        gl.uniform3f(this.depthUniforms.u_offset, this.nozzlePosition[0], this.nozzlePosition[1], this.nozzlePosition[2] + bedOffsetZ);
+        this.bindNozzleBuffer(false); gl.drawArrays(gl.TRIANGLES, 0, this.nozzleVertexCount + this.strandVertexCount); gl.uniform3f(this.depthUniforms.u_offset, 0, 0, 0); }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      this.shadowMapKey = cameraKey; this.shadowMapTime = performance.now(); this.shadowMapLightMatrix = lightMatrix;
+      // Ein Bildpunkt der Schattenkarte deckt 2*shadowHalfSize/shadowMapSize Millimeter ab. Die Toleranz muss dazu passen, sonst wirft eine
+      // Fläche Schattenstreifen auf sich selbst, und zwar bei jeder Zoomstufe andere.
+      this.shadowMapBias = Math.max(0.0006, 2.2 * (2*shadowHalfSize/this.shadowMapSize) / (radius*5.5));
+    }
+    gl.viewport(0, 0, width, height); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(this.lineProgram); gl.disableVertexAttribArray(2);
+    gl.uniformMatrix4fv(this.lineUniforms.u_viewProjection, false, viewProjection);
+    gl.uniform1f(this.lineUniforms.u_completedLayers, this.completedLayers); gl.uniform1f(this.lineUniforms.u_estimatedProgress, this.estimatedProgress); gl.uniform1f(this.lineUniforms.u_pointSize, 1); gl.uniform1f(this.lineUniforms.u_bedOffsetZ, bedOffsetZ);
+    // Abkühlzeit des frisch Gedruckten: GLOW_SECONDS Sekunden, umgerechnet in den Anteil der laufenden Schicht. Glühen gibt es
+    // nur, solange gedruckt wird (dann ist eine Düsenposition bekannt).
+    const GLOW_SECONDS = 6, currentLayer = this.layers[Math.max(0, Math.min(layerCount - 1, Math.floor(this.estimatedProgress)))];
+    const glowSpan = this.nozzlePosition ? GLOW_SECONDS / Math.max(this.layerDuration(currentLayer), 0.5) : 0;
+    gl.uniform1f(this.lineUniforms.u_glowSpan, glowSpan);
+    gl.uniform3fv(this.lineUniforms.u_palette, this.palette);
+    this.bindLineBuffer(this.gridBuffer); gl.uniform1i(this.lineUniforms.u_drawMode, 1); gl.drawArrays(gl.LINES, 0, this.gridVertexCount);
+    if (drawSolid) {
+      const uniforms = this.solidUniforms; gl.disable(gl.BLEND); gl.useProgram(this.solidProgram);
+      gl.uniformMatrix4fv(uniforms.u_viewProjection, false, viewProjection); gl.uniformMatrix4fv(uniforms.u_lightViewProjection, false, lightMatrix);
+      gl.uniform3fv(uniforms.u_palette, this.colourByLineKind ? this.lineKindPalette : this.palette); gl.disableVertexAttribArray(3); gl.vertexAttrib1f(3, 0); gl.uniform3f(uniforms.u_offset, 0, 0, bedOffsetZ);
+      gl.uniform3fv(uniforms.u_lightDirection, this.lightDirection); gl.uniform3fv(uniforms.u_eyePosition, eyePosition); gl.uniform1f(uniforms.u_shadowTexelSize, 1/this.shadowMapSize);
+      gl.uniform1f(uniforms.u_shadowBias, this.shadowBiasOverride || this.shadowMapBias || 0.0018); gl.uniform1f(uniforms.u_detailLevel, detailLevel);
+      gl.uniform1f(uniforms.u_completedLayers, this.completedLayers); gl.uniform1f(uniforms.u_estimatedProgress, this.estimatedProgress); gl.uniform1f(uniforms.u_glowSpan, this.colourByLineKind ? 0 : glowSpan);      // in der Ansicht "Linientyp" kein Nachglühen: Es würde die Typfarben überdecken
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.shadowMapTexture); gl.uniform1i(uniforms.u_shadowMap, 0);
+      // Boden (empfängt den Schatten)
+      gl.uniform1i(uniforms.u_surfaceKind, 1); gl.bindBuffer(gl.ARRAY_BUFFER, this.groundBuffer);
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
+      gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 24, 12);
+      gl.disableVertexAttribArray(1); gl.vertexAttrib1f(1, -1); gl.drawArrays(gl.TRIANGLES, 0, 6);
+      // gedruckter Teil
+      gl.uniform1i(uniforms.u_surfaceKind, 0); this.bindSolidBuffers(true); gl.drawElements(gl.TRIANGLES, this.solidIndexCount, gl.UNSIGNED_INT, 0);
+      if (this.nozzlePosition) {      // Düse: Spitze an der vermuteten Position, wirft und empfängt Schatten
+        gl.uniform1i(uniforms.u_surfaceKind, 2); gl.uniform3f(uniforms.u_offset, this.nozzlePosition[0], this.nozzlePosition[1], this.nozzlePosition[2] + bedOffsetZ); this.bindNozzleBuffer(true); gl.drawArrays(gl.TRIANGLES, 0, this.nozzleVertexCount);
+        // Filamentfaden oben in der Düse, in der Farbe des Filaments, das an dieser Stelle gedruckt wird
+        gl.uniform3fv(uniforms.u_palette, this.palette);      // der Faden hat immer die Filamentfarbe, auch in der Ansicht "Linientyp"
+        gl.uniform1i(uniforms.u_surfaceKind, 3); gl.vertexAttrib1f(3, this.filamentAtProgress(this.estimatedProgress)); gl.drawArrays(gl.TRIANGLES, this.nozzleVertexCount, this.strandVertexCount); gl.vertexAttrib1f(3, 0);
+        gl.uniform3f(uniforms.u_offset, 0, 0, 0); }
+      gl.disableVertexAttribArray(2); gl.disableVertexAttribArray(3);
+      gl.useProgram(this.lineProgram); gl.enable(gl.BLEND); this.bindLineBuffer(this.modelBuffer, true);
+      if (this.showGhost) {     // was noch kommt: blass als Linien (nur auf Wunsch, verdeckt sonst den Körper)
+        gl.depthMask(false); gl.uniform1i(this.lineUniforms.u_drawMode, 3); gl.drawArrays(gl.LINES, 0, this.modelVertexCount); gl.depthMask(true); }
+    } else {
+      this.bindLineBuffer(this.modelBuffer, true); gl.uniform1i(this.lineUniforms.u_drawMode, 0); gl.drawArrays(gl.LINES, 0, this.modelVertexCount);
+      gl.depthMask(false); gl.uniform1i(this.lineUniforms.u_drawMode, 3); gl.drawArrays(gl.LINES, 0, this.modelVertexCount); gl.depthMask(true);
+    }
+    if (this.nozzlePosition && !drawSolid) { gl.bindBuffer(gl.ARRAY_BUFFER, this.pointBuffer);      // Linien-Ansicht: Punkt statt Modell
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([...this.nozzlePosition, 0]), gl.DYNAMIC_DRAW); this.bindLineBuffer(this.pointBuffer);
+      gl.disable(gl.DEPTH_TEST); gl.uniform1i(this.lineUniforms.u_drawMode, 2); gl.uniform1f(this.lineUniforms.u_pointSize, 9*pixelRatio); gl.drawArrays(gl.POINTS, 0, 1); }
+  }
+}
+let timingMode = "b";   // Bewegungssimulation. Das Zuschlags-Verfahren ("a") gibt es nur noch im Nachrechnen als Vergleich.
+// gewählte Darstellung in der Auswahl unten rechts in der 3D-Ansicht zeigen
+function markDisplayMode(mode) { document.querySelectorAll(".modeSelect").forEach(select => { select.value = mode; }); }
+function setDisplayMode(mode) {
+  localStorage.setItem("ansicht", mode);
+  for (const printerId in views) { const viewer = views[printerId].viewer; viewer.setSolidMode(mode.startsWith("solid"), mode === "solid+", mode === "solidtypes");
+    const printerElement = document.getElementById("p-" + printerId), note = printerElement && printerElement.querySelector(".v3note");
+    if (note && viewer.isSolid && viewer.solidNote) note.textContent = viewer.solidNote; }
+  markDisplayMode(mode);
+}
+function setTimingMode(mode) {
+  timingMode = mode; localStorage.setItem("zeitmodus", mode);
+  for (const printerId in views) { const viewer = views[printerId].viewer, printer = views[printerId].printer;
+    if (viewer.model) { viewer.weights = (printer && printer.w && printer.w[mode]) || viewer.model.defaults[mode]; viewer.completedLayers = -1; viewer.setModel(viewer.model); }
+    if (views[printerId].printer) renderEstimate(views[printerId].printer, document.getElementById("p-" + printerId)); }
+  document.querySelectorAll(".modeSel").forEach(select => select.value = mode);
+}
+// ---------------------------------------------------------------- Anzeige "Schätzung prüfen" neben der 3D-Ansicht
+const COLOR_WITH_LEARNING = "#338ced", COLOR_FACTORY_VALUES = "#e76624";    // geprüfte Serienfarben auf dunkler Fläche
+const durationText = seconds => seconds >= 90 ? (seconds / 60).toFixed(1).replace(".", ",") + " min" : Math.round(seconds) + " s";      // Dauer lesbar
+const oneDecimal = value => value.toFixed(1).replace(".", ","), signedDecimal = value => (value > 0 ? "+" : value < 0 ? "−" : "±") + oneDecimal(Math.abs(value));
+// Jeden Abschnitt (von einer Zwischenüberschrift bis zur nächsten) einpacken, damit er beim Umbruch in Spalten zusammenbleibt
+// und die Abschnitte in ein Raster setzen (Kopf und einleitender Text bleiben darüber, über die ganze Breite)
+function wrapSections(html) { const sections = html.split("<h4>");
+  return sections[0] + `<div class="estgrid">` + sections.slice(1).map(sectionHtml => `<section class="blk"><h4>${sectionHtml}</section>`).join("") + `</div>`; }
+function renderEstimate(printer, printerElement) {
+  const estimateBox = printerElement.querySelector(".est"); if (!estimateBox) return;
+  const history = printer.history || [], mode = timingMode, methodName = mode === "a" ? "Zuschläge (Weg/Vorschub)" : "Bewegungssimulation";
+  const signature = mode + "|" + history.length + "|" + (history.length ? history[history.length-1].n : "") + "|" + JSON.stringify(printer.w && printer.w[mode]) + "|" + (printer.learn ? printer.learn.layers : "");
+  if (estimateBox.dataset.sig === signature) return; estimateBox.dataset.sig = signature;
+  // je Schicht: echte Dauer, Vorhersage mit den damals gültigen Werten und mit den Startwerten, Abweichung in %
+  const rows = history.map(entry => { const predicted = entry["p" + mode], factoryPredicted = entry["d" + mode];
+    return { layerNumber: entry.n, actual: entry.actual, factoryPredicted, predicted, errorFactoryValues: (factoryPredicted - entry.actual) / entry.actual * 100, errorWithLearning: (predicted - entry.actual) / entry.actual * 100,
+             weightsBefore: entry["w" + mode + "0"], weightsAfter: entry["w" + mode + "1"], why: entry.why, used: entry.used, speed: entry.speed, levelBefore: entry.lv0, levelAfter: entry.lv1 }; });
+  // Maßstab ist nicht die einzelne Schicht, sondern die Summe über ein Zeitfenster: die letzten ungestörten Schichten,
+  // so viele, bis mindestens WINDOW_SECONDS Sekunden Druckzeit zusammen sind. Über so viel Zeit ist die wirkliche Dauer genau
+  // bekannt. Ein Fenster nach Zeit statt nach Schichtzahl, weil 20 Schichten bei einem kleinen Teil 20 Sekunden und bei
+  // einem großen flachen Teil Stunden sind. Jede Zeile bekommt die Werte ihres Fensters (endet bei ihr).
+  // Ein Urteil gibt es ab WINDOW_MIN_SECONDS Sekunden im Fenster.
+  // Die Längen sind am 19.12.2026 an 9 archivierten Drucken (6,4 h) nachgerechnet: Die Abweichung schwankt von Fenster
+  // zu Fenster um 3,4 % bei 20 s, 2,7 % bei 60 s, 2,2 % bei 180 s und danach kaum weniger (1,9 % bei 600 s). Kürzer
+  // als 3 Minuten misst man vor allem die Unschärfe der Schichtmeldung (etwa ±1 s), länger wird nur träger.
+  const WINDOW_SECONDS = 180, WINDOW_MIN_SECONDS = 90, undisturbedRows = []; let windowStart = 0, windowSeconds = 0;
+  // Ausgelassen werden nur gestörte Schichten. Eine kurze Schicht, die bloß mit den nächsten zusammen gelernt wird,
+  // ist ungestört und zählt mit (der Server schreibt auch dafür einen Hinweis in "why").
+  const isUndisturbedNote = row => /^(Schicht ist kurz|erste Schicht)/.test(row.why || "");      // auch die getrennt gelernte erste Schicht ist ungestört
+  for (const row of rows) { if ((!row.why || isUndisturbedNote(row)) && row.actual > 0) { undisturbedRows.push(row); windowSeconds += row.actual;
+      // Fensteranfang nachziehen: vorn so viel weglassen, dass gerade noch WINDOW_SECONDS Sekunden bleiben
+      while (windowStart < undisturbedRows.length - 1 && windowSeconds - undisturbedRows[windowStart].actual >= WINDOW_SECONDS) windowSeconds -= undisturbedRows[windowStart++].actual; }
+    const windowRows = undisturbedRows.slice(windowStart), sumOver = pickValue => windowRows.reduce((total, windowRow) => total + pickValue(windowRow), 0);
+    row.windowStart = windowStart; row.windowLayerCount = windowRows.length; row.windowFirstLayer = windowRows.length ? windowRows[0].layerNumber : row.layerNumber;
+    row.windowActual = sumOver(windowRow => windowRow.actual); row.windowPredicted = sumOver(windowRow => windowRow.predicted); row.windowFactoryPredicted = sumOver(windowRow => windowRow.factoryPredicted);
+    row.hasFullWindow = row.windowActual >= WINDOW_MIN_SECONDS;
+    row.windowError = row.windowActual > 0 ? (row.windowPredicted - row.windowActual) / row.windowActual * 100 : 0; row.windowErrorFactoryValues = row.windowActual > 0 ? (row.windowFactoryPredicted - row.windowActual) / row.windowActual * 100 : 0; }
+  let html = `<div class="sub">Verfahren: ${escapeHtml(methodName)}</div>`;
+  const typeNames = printer.types || [], typeCount = typeNames.length, weights = (printer.w && printer.w[mode]) || [], learned = printer.learn;
+  const cornerSpeedText = weight => (printer.corner[0] + weight * (printer.corner[1] - printer.corner[0])).toFixed(2).replace(".", ",") + "-fach";
+  const millisecondsText = (seconds, decimals) => (seconds * 1000).toFixed(decimals).replace(".", ",") + " ms";
+  const cornerLabel = mode === "a" ? "Zuschlag je Ecke" : "Eckentempo", formatCorner = mode === "a" ? seconds => millisecondsText(seconds, 1) : cornerSpeedText, formatPathStart = seconds => millisecondsText(seconds, 0);
+  const weightNames = typeNames.concat([cornerLabel, "Zeit je Bahnanfang", "Beschleunigung"]);
+  // Beschleunigung: Gewicht 0 = das 0,7-fache des Werts im G-Code (damit rechnet die Simulation), 1 = der volle Wert
+  const formatAcceleration = weight => "etwa " + Math.round(100 * (0.7 + (weight || 0) * 0.3)) + " % des Werts im G-Code";
+  const formatWeight = (index, value) => index < typeCount ? (value * 100).toFixed(1).replace(".", ",") + " %" : index === typeCount ? formatCorner(value) : index === typeCount + 1 ? formatPathStart(value) : formatAcceleration(value);
+  // Korrekturfaktoren: was der Server unter diesen Bedingungen über den Drucker gelernt hat, wie die letzte Anpassung
+  // sie verändert hat, wie weit sie sich in diesem Druck bewegt haben und was die letzte Anpassung gebracht hat.
+  const factorsHtml = () => {
+    if (!learned) return "";
+    const threeDecimals = value => value.toFixed(3).replace(".", ","), changeText = (value, decimals, unit = "") => Math.abs(value) < 0.5 * Math.pow(10, -decimals) ? "·" :
+      (value > 0 ? "+" : "−") + Math.abs(value).toFixed(decimals).replace(".", ",") + unit;
+    // letzte Anpassung = letzte gemessene Schicht, nach der sich mindestens ein Wert geändert hat
+    const changedRows = rows.filter(row => row.weightsBefore && row.weightsAfter && row.weightsAfter.some((weight, index) => Math.abs(weight - row.weightsBefore[index]) > 1e-6));
+    const lastAdjustedRow = changedRows[changedRows.length-1], firstRow = rows.find(row => row.weightsBefore);
+    const weightsBefore = lastAdjustedRow ? lastAdjustedRow.weightsBefore : null, weightsAtStart = firstRow ? firstRow.weightsBefore : null, cornerSpanOf = ignored => printer.corner[1] - printer.corner[0];
+    // je Zeile: Name, Wert, Änderung durch die letzte Anpassung, Änderung seit Beginn des Verlaufs
+    const rowHtml = (label, valueHtml, lastChange, totalChange, tooltip) => `<tr title="${escapeHtml(tooltip || "")}"><td>${label}</td><td>${valueHtml}</td><td>${lastChange}</td><td>${totalChange}</td></tr>`;
+    let factorsMarkup = `<h4>Korrekturfaktoren (Vermutungen über den Drucker)</h4><p style="margin:0 0 4px">Gelernt aus ${learned.layers} Schichten in ${learned.prints} ${learned.prints === 1 ? "Druck" : "Drucken"}.
+      Bedingungen: ${escapeHtml(learned.label)}.</p>
+      <table class="fac"><tr><th>Größe</th><th>Faktor jetzt</th><th title="Änderung durch die letzte Anpassung">letzte Änd.</th><th title="Änderung seit Beginn des angezeigten Verlaufs">${firstRow ? "seit Sch. " + firstRow.layerNumber : "im Druck"}</th></tr>`;
+    const unusedTypes = [];
+    // Niveau dieses Drucks: ein Faktor auf die ganze berechnete Zeit, der dem laufenden Druck schnell folgt
+    if (printer.level != null && mode !== "a") { const level = printer.level, deviationPercent = (level - 1) * 100, newestRow = rows[rows.length-1], firstLevelRow = rows.find(row => row.levelBefore != null);
+      factorsMarkup += rowHtml("<b>Niveau dieses Drucks</b>", `<b>${threeDecimals(level)}</b> <i>${Math.abs(deviationPercent) < 0.05 ? "wie berechnet" : oneDecimal(Math.abs(deviationPercent)) + " % " + (deviationPercent > 0 ? "langsamer" : "schneller")}</i>`,
+                newestRow && newestRow.levelBefore != null && newestRow.levelAfter != null ? changeText(newestRow.levelAfter - newestRow.levelBefore, 3) : "–", firstLevelRow ? changeText(level - firstLevelRow.levelBefore, 3) : "–",
+                "Verhältnis echt gedauert zu gerechnet über die jüngste Druckzeit (etwa die letzten zwei Minuten). Beginnt bei jedem Druck bei 1,000."); }
+    typeNames.forEach((typeName, index) => { const count = learned.count[index] || 0; if (!count) { unusedTypes.push(typeName); return; }
+      const deviationPercent = (weights[index] - 1) * 100, deviationText = Math.abs(deviationPercent) < 0.05 ? "wie berechnet" : `${oneDecimal(Math.abs(deviationPercent))} % ${deviationPercent > 0 ? "langsamer" : "schneller"}`;
+      factorsMarkup += rowHtml(escapeHtml(typeName) + (count < 5 ? " <i>(unsicher)</i>" : ""), `<b>${threeDecimals(weights[index])}</b> <i>${deviationText}</i>`, weightsBefore ? changeText(weights[index] - weightsBefore[index], 3) : "–", weightsAtStart ? changeText(weights[index] - weightsAtStart[index], 3) : "–",
+                `Faktor auf die berechnete Zeit dieser Linienart. In ${count} Schichten vorgekommen.`); });
+    const cornerSpan = printer.corner[1] - printer.corner[0];
+    factorsMarkup += rowHtml(cornerLabel, `<b>${formatCorner(weights[typeCount])}</b>`, weightsBefore ? (mode === "a" ? changeText((weights[typeCount]-weightsBefore[typeCount])*1000, 1, " ms") : changeText((weights[typeCount]-weightsBefore[typeCount])*cornerSpan, 2)) : "–",
+              weightsAtStart ? (mode === "a" ? changeText((weights[typeCount]-weightsAtStart[typeCount])*1000, 1, " ms") : changeText((weights[typeCount]-weightsAtStart[typeCount])*cornerSpan, 2)) : "–", "");
+    factorsMarkup += rowHtml("Zeit je Bahnanfang", `<b>${formatPathStart(weights[typeCount+1])}</b>`, weightsBefore ? changeText((weights[typeCount+1]-weightsBefore[typeCount+1])*1000, 0, " ms") : "–", weightsAtStart ? changeText((weights[typeCount+1]-weightsAtStart[typeCount+1])*1000, 0, " ms") : "–", "");
+    if (mode !== "a") factorsMarkup += rowHtml("Beschleunigung", `<b>${Math.round(100*(0.7 + (weights[typeCount+2] || 0)*0.3))} %</b> <i>des G-Code-Werts</i>`,
+              weightsBefore ? changeText((weights[typeCount+2]-weightsBefore[typeCount+2])*30, 1, " %") : "–", weightsAtStart ? changeText((weights[typeCount+2]-weightsAtStart[typeCount+2])*30, 1, " %") : "–", "");
+    factorsMarkup += `</table><p>Faktor 1,000 heißt: dauert wie berechnet; darüber langsamer, darunter schneller. „·“ heißt unverändert.
+          Das Niveau wirkt auf die ganze Schicht und zieht nach jeder Schicht nach; die übrigen Faktoren ändern sich nur langsam,
+          weil sie sich auf alle bisherigen Messungen stützen.
+          ${lastAdjustedRow ? `Letzte Anpassung nach Schicht ${lastAdjustedRow.layerNumber}, gestützt auf ${lastAdjustedRow.used} Messungen.` : "In diesem Verlauf wurde noch nichts angepasst."}</p>`;
+    factorsMarkup += `<p>${mode === "a" ? "Zuschlag je Ecke: Zeit, die jede Richtungsänderung zusätzlich kostet." :
+          "Eckentempo: wie zügig der Drucker durch Ecken fährt, gemessen am Wert im G-Code (1-fach = vorsichtig, 3-fach = zügig). Beschleunigung: wie stark der Drucker wirklich beschleunigt, verglichen mit dem Wert im G-Code."}
+          „Unsicher“ heißt: in weniger als 5 Schichten vorgekommen.${unusedTypes.length ? " Noch nie vorgekommen: " + escapeHtml(unusedTypes.join(", ")) + "." : ""}</p>`;
+    // Was hat die letzte Anpassung gebracht? Die letzten Schichten mit den Werten davor und danach nachrechnen.
+    const viewState = views[printer.id], layers = viewState && viewState.viewer.layers;
+    if (lastAdjustedRow && layers && rows.length && rows[rows.length - 1].hasFullWindow) {
+      const windowRows = undisturbedRows.slice(rows[rows.length - 1].windowStart),
+        featuresOf = row => { const layer = layers[row.layerNumber - 1]; return layer ?
+          (mode === "a" ? layer.Ta : layer.Tb).concat([mode === "a" ? layer.As : layer.Bd, layer.P, mode === "a" ? 0 : (layer.Ba || 0)]) : null; };
+      let actualSum = 0, sumBefore = 0, sumAfter = 0, sumFactory = 0, usedCount = 0; const factoryWeights = (printer.w_default && printer.w_default[mode]) || [];
+      for (const row of windowRows) { const features = featuresOf(row); if (!features) continue;
+        const predict = weightSet => features.reduce((total, feature, index) => total + feature*(weightSet[index] || 0), 0) / (row.speed || 1), level = row.levelBefore || 1;   // level: Niveau, das bei dieser Schicht galt
+        actualSum += row.actual; sumBefore += predict(weightsBefore)*level; sumAfter += predict(weights)*level; sumFactory += predict(factoryWeights); usedCount++; }
+      if (usedCount >= 5 && actualSum > 0) { const errorPercent = predictedSum => (predictedSum - actualSum)/actualSum*100, errorBefore = errorPercent(sumBefore), errorAfter = errorPercent(sumAfter), errorFactory = errorPercent(sumFactory);
+        factorsMarkup += `<h4>Was die letzte Anpassung gebracht hat</h4>
+          <div class="row"><span>mit den Werten davor</span><span>${signedDecimal(errorBefore)} %</span></div>
+          <div class="row"><span>mit den Werten danach</span><span>${signedDecimal(errorAfter)} %</span></div>
+          <div class="row"><span>mit Werkswerten</span><span>${signedDecimal(errorFactory)} %</span></div>
+          <p>${Math.abs(errorAfter) < Math.abs(errorBefore) - 0.05 ? "Die Anpassung hat die Schätzung verbessert." : Math.abs(errorAfter) > Math.abs(errorBefore) + 0.05 ? "Die Anpassung hat die Schätzung für diese Schichten verschlechtert." : "Praktisch kein Unterschied."}
+            Nachgerechnet an den letzten ${usedCount} Schichten zusammen (Nr. ${windowRows[0].layerNumber} bis ${windowRows[windowRows.length-1].layerNumber}). Das sind zum Teil dieselben Schichten,
+            aus denen gelernt wurde; ob es für kommende Schichten hilft, zeigt der Abschnitt „Hilft die Nachregelung?“.</p>`; } }
+    return factorsMarkup; };
+  if (!rows.length) {
+    estimateBox.innerHTML = wrapSections(html + `<p>In diesem Druck ist noch keine Schicht vollständig gemessen. Sobald der Drucker von einer Schicht zur nächsten wechselt,
+      steht hier, wie lange sie wirklich gedauert hat und wie gut die Schätzung war.</p>` + factorsHtml()); return; }
+  const lastRow = rows[rows.length-1], difference = lastRow.windowPredicted - lastRow.windowActual;
+  const verdict = !lastRow.hasFullWindow ? "noch zu wenig Druckzeit für ein Urteil" : Math.abs(lastRow.windowError) < 1 ? "praktisch getroffen" : difference > 0 ? "zu lang geschätzt" : "zu kurz geschätzt";
+  html += `<h4>Letzte ${durationText(lastRow.windowActual)} Druckzeit zusammen (${lastRow.windowLayerCount} Schicht${lastRow.windowLayerCount === 1 ? "" : "en"}, Nr. ${lastRow.windowFirstLayer} bis ${lastRow.layerNumber})</h4>
+    <div class="big">${signedDecimal(difference)} s <span style="font-size:14px;font-weight:400;color:var(--dim)">(${signedDecimal(lastRow.windowError)} %)</span></div>
+    <p>${verdict}</p>
+    <div class="row"><span>wirklich gedauert</span><span>${oneDecimal(lastRow.windowActual)} s</span></div>
+    <div class="row"><span>geschätzt</span><span>${oneDecimal(lastRow.windowPredicted)} s</span></div>
+    <div class="row"><span>geschätzt mit Werkswerten</span><span>${oneDecimal(lastRow.windowFactoryPredicted)} s</span></div>
+    <p>Verglichen wird die Summe über die Schichten, nicht die einzelne Schicht: Über viele Schichten ist die wirkliche Dauer genau bekannt.</p>`;
+  // Was wurde angepasst: Wirkung jeder Änderung auf eine Schicht wie die letzte, größte zuerst
+  const viewState = views[printer.id], lastLayer = viewState && viewState.viewer.layers && viewState.viewer.layers[lastRow.layerNumber - 1];
+  const features = lastLayer ? (mode === "a" ? lastLayer.Ta : lastLayer.Tb).concat([mode === "a" ? lastLayer.As : lastLayer.Bd, lastLayer.P, mode === "a" ? 0 : (lastLayer.Ba || 0)]) : [];
+  const effects = lastRow.weightsAfter.map((weightAfter, index) => ({ index, effect: (weightAfter - lastRow.weightsBefore[index]) * (features[index] || 0) / lastRow.speed })).filter(entry => Math.abs(entry.effect) >= 0.05)
+               .sort((entryA, entryB) => Math.abs(entryB.effect) - Math.abs(entryA.effect)).slice(0, 4);
+  html += `<h4>Was wurde angepasst</h4>`;
+  if (lastRow.why) html += `<p>Nichts: ${escapeHtml(lastRow.why)}.</p>`;
+  else if (!effects.length) html += `<p>Keine nennenswerte Änderung nötig. Die Werte passen zu den ${lastRow.used} bisher gemessenen Schichten.</p>`;
+  else {
+    html += effects.map(entry => `<div class="row"><span>${escapeHtml(weightNames[entry.index])}</span><span>${formatWeight(entry.index, lastRow.weightsBefore[entry.index])} → ${formatWeight(entry.index, lastRow.weightsAfter[entry.index])}
+      <span style="color:var(--dim)">(${signedDecimal(entry.effect)} s)</span></span></div>`).join("");
+    html += `<p>In Klammern steht, um wie viel sich die Schätzung für eine Schicht wie die letzte dadurch ändert. Bei den Linienarten bedeutet
+      100 % „dauert wie berechnet“, mehr heißt langsamer.</p>
+      <p>Gewählt werden die Werte, die zu allen ${lastRow.used} bisher unter diesen Bedingungen gemessenen Schichten zusammen am besten passen,
+      auch aus früheren Drucken.</p>`; }
+  html += factorsHtml();
+  // Hilft die Nachregelung? Gemessen an demselben Fenster
+  const errorWithLearning = Math.abs(lastRow.windowError), errorFactoryValues = Math.abs(lastRow.windowErrorFactoryValues);
+  html += `<h4>Hilft die Nachregelung? (dasselbe Zeitfenster)</h4>
+    <div class="row"><span>Abweichung mit Nachregelung</span><span>${oneDecimal(errorWithLearning)} %</span></div>
+    <div class="row"><span>mit Werkswerten (ohne Lernen)</span><span>${oneDecimal(errorFactoryValues)} %</span></div>
+    <p>${!lastRow.hasFullWindow ? "Für ein Urteil ist es noch zu wenig Druckzeit." :
+        errorWithLearning < errorFactoryValues - 0.3 ? "Ja, mit Nachregelung liegt die Schätzung näher an der Wirklichkeit." :
+        errorWithLearning > errorFactoryValues + 0.3 ? "Nein, im Moment verschlechtert die Nachregelung die Schätzung." :
+        "Bisher kaum ein Unterschied."}</p>`;
+  // Verlauf: Abweichung über das jeweils zurückliegende Fenster, mit und ohne Nachregelung
+  const chartRows = rows.filter(row => row.hasFullWindow);
+  if (chartRows.length >= 2) {
+  const chartWidth = 302, chartHeight = 150, paddingLeft = 34, paddingRight = 8, paddingTop = 8, paddingBottom = 22, plotWidth = chartWidth - paddingLeft - paddingRight, plotHeight = chartHeight - paddingTop - paddingBottom;
+  const maxError = Math.max(4, Math.ceil(Math.max(...chartRows.map(row => Math.max(Math.abs(row.windowError), Math.abs(row.windowErrorFactoryValues)))) / 2) * 2);
+  const firstLayerNumber = chartRows[0].layerNumber, lastLayerNumber = chartRows[chartRows.length-1].layerNumber;
+  const xOfLayer = layerNumber => paddingLeft + (lastLayerNumber === firstLayerNumber ? plotWidth / 2 : (layerNumber - firstLayerNumber) / (lastLayerNumber - firstLayerNumber) * plotWidth),
+    yOfError = error => paddingTop + plotHeight / 2 - Math.max(-maxError, Math.min(maxError, error)) / maxError * plotHeight / 2;
+  const seriesHtml = (pickValue, color) => `<polyline fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"
+      points="${chartRows.map(row => xOfLayer(row.layerNumber).toFixed(1) + "," + yOfError(pickValue(row)).toFixed(1)).join(" ")}"/>
+    <circle cx="${xOfLayer(lastLayerNumber)}" cy="${yOfError(pickValue(lastRow))}" r="4" fill="${color}" stroke="#14171a" stroke-width="2"/>`;
+  html += `<h4>Verlauf: Abweichung über jeweils etwa ${WINDOW_SECONDS / 60} Minuten Druckzeit</h4>
+    <div><span class="key"><i style="background:${COLOR_WITH_LEARNING}"></i>mit Nachregelung</span><span class="key"><i style="background:${COLOR_FACTORY_VALUES}"></i>mit Werkswerten (ohne Lernen)</span></div>
+    <div class="chart"><svg viewBox="0 0 ${chartWidth} ${chartHeight}" role="img" aria-label="Abweichung der Schätzung über jeweils etwa ${WINDOW_SECONDS / 60} Minuten Druckzeit in Prozent, mit Lernen und mit Werkswerten">
+      ${[maxError, -maxError].map(error => `<line x1="${paddingLeft}" x2="${chartWidth-paddingRight}" y1="${yOfError(error)}" y2="${yOfError(error)}" stroke="#2c3338" stroke-width="1"/>
+        <text x="${paddingLeft-5}" y="${yOfError(error)+4}" text-anchor="end" font-size="10" fill="#8d98a1">${error > 0 ? "+" : "−"}${Math.abs(error)} %</text>`).join("")}
+      <line x1="${paddingLeft}" x2="${chartWidth-paddingRight}" y1="${yOfError(0)}" y2="${yOfError(0)}" stroke="#8d98a1" stroke-width="1.5" stroke-dasharray="6 4"/>
+      <text x="${paddingLeft-5}" y="${yOfError(0)+4}" text-anchor="end" font-size="10" fill="#8d98a1">0 %</text>
+      <text x="${chartWidth-paddingRight}" y="${yOfError(0)-5}" text-anchor="end" font-size="10" fill="#8d98a1">genau getroffen</text>
+      <text x="${paddingLeft}" y="${chartHeight-6}" font-size="10" fill="#8d98a1">Schicht ${firstLayerNumber}</text>
+      <text x="${chartWidth-paddingRight}" y="${chartHeight-6}" text-anchor="end" font-size="10" fill="#8d98a1">Schicht ${lastLayerNumber}</text>
+      ${seriesHtml(row => row.windowErrorFactoryValues, COLOR_FACTORY_VALUES)}${seriesHtml(row => row.windowError, COLOR_WITH_LEARNING)}
+      <line class="cross" y1="${paddingTop}" y2="${paddingTop+plotHeight}" stroke="#8d98a1" stroke-width="1" visibility="hidden"/>
+      <rect class="hit" x="${paddingLeft}" y="${paddingTop}" width="${plotWidth}" height="${plotHeight}" fill="transparent"/></svg><div class="tip"></div></div>
+    <p>Jeder Punkt fasst die bis dahin letzten ${WINDOW_SECONDS / 60} Minuten Druckzeit zusammen (so viele Schichten, wie dafür nötig sind). Über der Nulllinie war die Schätzung zu lang, darunter zu kurz.</p>`;
+  estimateBox._chart = { xOfLayer, chartWidth }; } else { estimateBox._chart = null;
+    // noch zu wenige Schichten für eine Linie: sagen, wann der Verlauf kommt, statt die Stelle leer zu lassen
+    html += `<h4>Verlauf: Abweichung über jeweils etwa ${WINDOW_SECONDS / 60} Minuten Druckzeit</h4>
+      <p>Der Verlauf erscheint, sobald anderthalb Minuten Druckzeit gemessen sind (bisher ${durationText(windowSeconds)}). Jeder Punkt fasst mindestens ${WINDOW_MIN_SECONDS} Sekunden zusammen,
+      und für eine Linie braucht es zwei Punkte. Nach einem Neustart des Servers beginnt die Zählung neu.</p>`; }
+  if (rows.some(row => row.hasFullWindow)) html += `<details><summary>Tabelle der letzten Fenster</summary><table><tr><th>bis Schicht</th><th>echt</th><th>geschätzt</th><th>Abw.</th><th>Werksw.</th></tr>
+    ${rows.filter(row => row.hasFullWindow).slice(-12).reverse().map(row => `<tr><td>${row.layerNumber}</td><td>${oneDecimal(row.windowActual)} s</td><td>${oneDecimal(row.windowPredicted)} s</td><td>${signedDecimal(row.windowError)} %</td><td>${signedDecimal(row.windowErrorFactoryValues)} %</td></tr>`).join("")}</table></details>`;
+  const wasOpen = estimateBox.querySelector("details") && estimateBox.querySelector("details").open;
+  estimateBox.innerHTML = wrapSections(html); if (wasOpen && estimateBox.querySelector("details")) estimateBox.querySelector("details").open = true;
+  // Hover: Fadenkreuz und Werte des nächstgelegenen Fensters
+  const chart = estimateBox._chart; if (!chart) return;
+  const { xOfLayer, chartWidth } = chart;
+  const svg = estimateBox.querySelector("svg"), hitArea = estimateBox.querySelector(".hit"), crosshair = estimateBox.querySelector(".cross"), tooltip = estimateBox.querySelector(".tip");
+  hitArea.addEventListener("mousemove", event => { const bounds = svg.getBoundingClientRect(), pointerX = (event.clientX - bounds.left) / bounds.width * chartWidth;
+    let nearestRow = chartRows[0]; for (const candidateRow of chartRows) if (Math.abs(xOfLayer(candidateRow.layerNumber) - pointerX) < Math.abs(xOfLayer(nearestRow.layerNumber) - pointerX)) nearestRow = candidateRow;
+    crosshair.setAttribute("x1", xOfLayer(nearestRow.layerNumber)); crosshair.setAttribute("x2", xOfLayer(nearestRow.layerNumber)); crosshair.setAttribute("visibility", "visible");
+    tooltip.innerHTML = `<b>Schicht ${nearestRow.windowFirstLayer} bis ${nearestRow.layerNumber}</b><br>wirklich: ${oneDecimal(nearestRow.windowActual)} s<br>
+      <span class="sw" style="background:${COLOR_WITH_LEARNING};border:0"></span>mit: ${oneDecimal(nearestRow.windowPredicted)} s (${signedDecimal(nearestRow.windowError)} %)<br>
+      <span class="sw" style="background:${COLOR_FACTORY_VALUES};border:0"></span>Werkswerte: ${oneDecimal(nearestRow.windowFactoryPredicted)} s (${signedDecimal(nearestRow.windowErrorFactoryValues)} %)`;
+    tooltip.style.display = "block"; const pixelX = xOfLayer(nearestRow.layerNumber) / chartWidth * bounds.width;
+    tooltip.style.left = Math.max(0, Math.min(bounds.width - tooltip.offsetWidth, pixelX - tooltip.offsetWidth / 2)) + "px"; tooltip.style.top = "-6px"; tooltip.style.transform = "translateY(-100%)"; });
+  hitArea.addEventListener("mouseleave", () => { crosshair.setAttribute("visibility", "hidden"); tooltip.style.display = "none"; });
+}
+const views = {};   // Drucker-ID -> { viewer, modelKey, isLoading, sync, clock, printer }
+function updateView(printer, printerElement) {
+  const viewBox = printerElement.querySelector(".v3"), note = printerElement.querySelector(".v3note");
+  let viewState = views[printer.id];
+  if (!viewState) { viewState = views[printer.id] = { viewer: new Viewer(viewBox.querySelector("canvas")), modelKey: null, isLoading: false };
+    new IntersectionObserver(entries => { viewState.isOffscreen = !entries[0].isIntersecting; }).observe(viewBox.querySelector("canvas")); }
+  // Stand laut Drucker merken; die Position in der Ansicht kommt aus der durchlaufenden Druckuhr (siehe clockSync)
+  const now = performance.now();
+  viewState.sync = { layer: printer.layer, elapsed: printer.layer_elapsed_s, speed: printer.speed || 100, state: printer.state, hold: printer.hold || null };
+  // Nachgeregelte Gewichte übernehmen: die Zeiten aller Punkte ändern sich, Ansicht neu aufbauen
+  // Wirksame Gewichte = gelernte Faktoren mal Niveau dieses Drucks (ein Faktor auf die ganze berechnete Zeit)
+  const learnedWeights = printer.w && printer.w[timingMode], weights = learnedWeights && learnedWeights.map(weight => weight * (printer.level || 1));
+  const firstLayerFactor = printer.first_layer_factor || 1;      // eigener Faktor der ersten Schicht
+  if (weights && (JSON.stringify(weights) !== JSON.stringify(viewState.viewer.weights) || firstLayerFactor !== viewState.viewer.firstLayerFactor)) {
+    viewState.viewer.weights = weights; viewState.viewer.firstLayerFactor = firstLayerFactor;
+    if (viewState.viewer.model) { viewState.viewer.completedLayers = -1; viewState.viewer.setModel(viewState.viewer.model); } }
+  clockSync(viewState, now);
+  const comparisonElement = printerElement.querySelector(".cmp"), secondsText = seconds => seconds == null ? "–" : seconds.toFixed(1).replace(".", ",") + " s";
+  let comparisonText = "";
+  if (viewState.viewer.layers && printer.layer >= 1 && viewState.viewer.layers[printer.layer - 1])
+    comparisonText = `Schicht ${printer.layer}: geschätzt ${secondsText(viewState.viewer.layerDuration(viewState.viewer.layers[printer.layer - 1]) / ((printer.speed || 100) / 100))}` +
+        (printer.layer_elapsed_s != null ? ` · läuft seit ${secondsText(printer.layer_elapsed_s)}` : "");
+  // Materialverbrauch: gefördertes Volumen der fertigen Schichten plus Anteil der laufenden, mal Dichte
+  const model = viewState.viewer.model;
+  if (model && model.layers.length && model.layers[0].vol != null && model.conditions && model.conditions.density) {
+    if (!model._cumulativeVolume) { model._cumulativeVolume = [0]; for (const layer of model.layers) model._cumulativeVolume.push(model._cumulativeVolume[model._cumulativeVolume.length-1] + (layer.vol || 0)); }
+    const progress = Math.max(0, Math.min(viewState.viewer.estimatedProgress, model.layers.length)), layerIndex = Math.min(Math.floor(progress), model.layers.length - 1);
+    const usedVolume = model._cumulativeVolume[layerIndex] + (progress - layerIndex) * (model.layers[layerIndex].vol || 0), gramsPerCubicMillimeter = model.conditions.density / 1000, gramsText = volume => (volume*gramsPerCubicMillimeter).toFixed(1).replace(".", ",");
+    comparisonText += `${comparisonText ? " · " : ""}Material ${gramsText(usedVolume)} g von ${gramsText(model._cumulativeVolume[model.layers.length])} g`;
+  }
+  comparisonElement.textContent = comparisonText;
+  if (JSON.stringify(printer.spool_colours || []) !== JSON.stringify(viewState.viewer.spoolColours || [])) { viewState.viewer.setPalette(printer.spool_colours); viewState.viewer.draw(); }
+  viewState.printer = printer; renderEstimate(printer, printerElement);
+  const modelKey = printer.view && printer.view.key;
+  if (modelKey && modelKey !== viewState.modelKey && !viewState.isLoading) {
+    viewState.isLoading = true;
+    fetch(`/api/model/${encodeURIComponent(printer.id)}?k=${modelKey}`).then(response => response.json())
+      .then(loadedModel => { viewState.modelKey = modelKey; viewBox.hidden = false; viewState.viewer.setModel(loadedModel); })
+      .catch(() => {}).finally(() => viewState.isLoading = false);
+  }
+  if (!modelKey) { viewBox.hidden = true; viewState.modelKey = null; }
+  // Der Hinweis steht mittig in der 3D-Ansicht; solange es keine Ansicht gibt (Laden, Fehler), in der Zeile darüber.
+  const noteHome = printerElement.querySelector(viewBox.hidden ? ".vstat" : ".vstage");
+  if (note.parentNode !== noteHome) noteHome.prepend(note);
+  let noteText = "";
+  let isBusy = false;
+  if (viewState.viewer.gl && !modelKey && printer.view && printer.view.status && printer.state && printer.state !== "IDLE") {
+    // Schritte beim Laden: Datei vom Drucker holen, Bahnen berechnen. Fehlermeldungen bleiben klein und ohne Balken.
+    const loadingSteps = { "wird geladen": ["Druckdatei wird vom Drucker geholt", "Schritt 1 von 2 · wenige Sekunden, bei großen Dateien länger"],
+                    "wird berechnet": ["Bahnen und Druckzeiten werden berechnet", "Schritt 2 von 2 · etwa 15 bis 30 Sekunden"] };
+    const step = loadingSteps[printer.view.status] || (printer.view.status.startsWith("Druckdatei wird noch") ? [printer.view.status, "Der Drucker empfängt die Datei gerade"] : null);
+    if (step) { isBusy = true; const noteHtml = `${step[0]}<small>${step[1]}</small>`; if (note.dataset.h !== noteHtml) { note.innerHTML = noteHtml; note.dataset.h = noteHtml; } }
+    else noteText = "3D-Ansicht: " + printer.view.status;
+  }
+  note.classList.toggle("loading", isBusy);
+  if (isBusy) return;
+  note.dataset.h = "";
+  if (!viewState.viewer.gl) noteText = "3D-Ansicht: dieser Browser unterstützt kein WebGL.";
+  else if (!noteText && printer.view && printer.view.skip_unknown) noteText = `${printer.view.skipped.length} Bauteil${printer.view.skipped.length > 1 ? "e wurden" : " wurde"} abgewählt, bevor das Programm gestartet ist. Ab welcher Schicht, meldet der Drucker nicht: Diese Teile sind in der Ansicht deshalb höher gezeichnet, als sie wirklich sind.`;
+  else if (!noteText && printer.hold) noteText = `${printer.hold}: Der Drucker druckt gerade nicht, die Ansicht wartet an dieser Stelle.`;
+  else if (!noteText && printer.state === "RUNNING" && printer.layer_elapsed_s == null) noteText = "Position in der aktuellen Schicht wird ab dem nächsten Schichtwechsel geschätzt.";
+  note.textContent = noteText;
+}
+// ---- Durchlaufende Druckuhr
+// Die Anzeige wartet nicht auf die Meldung "nächste Schicht". Sie druckt nach ihrer eigenen Uhr weiter, auch über die
+// Schichtgrenze hinweg, und nimmt die Meldungen des Druckers nur als Messwert, an den sie sich sanft annähert:
+//   - Die Uhr zählt die berechnete Druckzeit über den ganzen Druck (printTime, Sekunden bei 100 % Tempo). Aus ihr ergeben sich
+//     Schicht und Position.
+//   - Alle 2 s sagt der Server, welche Schicht der Drucker gemeldet hat und seit wann. Der echte Wechsel lag im Mittel
+//     CLOCK_REPORT_LAG_SECONDS Sekunden vor der Meldung (der Drucker meldet nur etwa jede Sekunde). Daraus folgt, wo die Uhr stehen sollte.
+//   - Die Abweichung wird nicht auf einmal ausgeglichen: Die Uhr läuft für einige Sekunden etwas schneller oder
+//     langsamer, höchstens CLOCK_MAX_RATE_CHANGE. Die Düse steht nie und springt nie zurück.
+//   - Bis etwa CLOCK_FREE_LEAD_SECONDS Sekunden Vorlauf in die nächste Schicht sind normal: So lange kann es dauern, bis die Seite von
+//     einem Wechsel erfährt (1 s beim Drucker, 2 s Abfragetakt). Bei CLOCK_STOP_LEAD_SECONDS Sekunden Vorlauf hält die Anzeige an.
+//   - Nur bei großer Abweichung (über CLOCK_HARD_RESET_SECONDS Sekunden) oder nach einer Pause wird die Uhr neu gestellt.
+//   - Dauert eine Schicht viel länger als berechnet, druckt die Anzeige sie zu Ende, fährt höchstens CLOCK_STOP_LEAD_SECONDS Sekunden
+//     in die nächste hinein und wartet dort auf den Drucker. Weiter läuft sie nie voraus.
+// Stellgrößen festgelegt am 18.12.2026 durch Nachspielen von 228 aufgezeichneten Schichtwechseln: Vorher wartete die
+// Düse an 191 davon am Schichtende (im Mittel 1,2 s, längstens 7,5 s); mit der Uhr gibt es kein Warten, die Abweichung
+// beim Eintreffen der Meldung liegt im Mittel bei 0,6 s.
+const CLOCK_REPORT_LAG_SECONDS = 0.52, CLOCK_TIME_CONSTANT_SECONDS = 4, CLOCK_MAX_RATE_CHANGE = 0.15, CLOCK_FREE_LEAD_SECONDS = 3.2, CLOCK_STOP_LEAD_SECONDS = 4, CLOCK_HARD_RESET_SECONDS = 9;
+// Beginn jeder Schicht auf der Uhr (kumulierte berechnete Dauer). Ändern sich die Gewichte, bleibt die Stelle im Druck erhalten.
+function clockLayerStarts(viewState) {
+  const viewer = viewState.viewer, cache = viewState.layerStartsCache;
+  if (cache && cache.weights === viewer.weights && cache.model === viewer.model) return cache.layerStarts;
+  const layerCount = viewer.layers.length, layerStarts = new Float64Array(layerCount + 1);
+  for (let i = 0; i < layerCount; i++) layerStarts[i+1] = layerStarts[i] + Math.max(viewer.layerDuration(viewer.layers[i]), 0.05);
+  if (viewState.clock && cache && cache.model === viewer.model) { const layerIndex = clockLayer(cache.layerStarts, viewState.clock.printTime),
+      fraction = (viewState.clock.printTime - cache.layerStarts[layerIndex]) / (cache.layerStarts[layerIndex+1] - cache.layerStarts[layerIndex]);
+    viewState.clock.printTime = layerStarts[layerIndex] + fraction*(layerStarts[layerIndex+1] - layerStarts[layerIndex]); }
+  viewState.layerStartsCache = { weights: viewer.weights, model: viewer.model, layerStarts }; return layerStarts;
+}
+function clockLayer(layerStarts, printTime) { let low = 0, high = layerStarts.length - 2;        // größte Schicht mit layerStarts[Schicht] <= printTime
+  while (low < high) { const middle = (low + high + 1) >> 1; if (layerStarts[middle] <= printTime) low = middle; else high = middle - 1; } return low; }
+// Uhr bis "now" weiterlaufen lassen
+function clockRun(viewState, now) {
+  const clock = viewState.clock, report = viewState.sync, layerStarts = clockLayerStarts(viewState), layerCount = viewState.viewer.layers.length;
+  let elapsedSeconds = Math.max(0, (now - clock.lastUpdate)/1000); clock.lastUpdate = now;
+  // Düsen- oder Filamentwechsel mitten im Druck (report.hold): Der Drucker druckt nicht, die Uhr steht.
+  if (report.state !== "RUNNING" || report.hold || !elapsedSeconds) return;
+  elapsedSeconds *= report.speed/100;
+  const adjustment = Math.max(-CLOCK_MAX_RATE_CHANGE, Math.min(CLOCK_MAX_RATE_CHANGE, clock.pendingCorrection/CLOCK_TIME_CONSTANT_SECONDS)); let rate = 1 - adjustment;
+  const lead = clock.printTime - layerStarts[Math.min(report.layer, layerCount)];                  // so weit schon in der Schicht nach der gemeldeten
+  // Zu weit voraus: nicht langsam auskriechen, sondern zügig anhalten. Bis kurz vor CLOCK_STOP_LEAD_SECONDS läuft die Anzeige normal,
+  // auf der letzten halben Sekunde bremst sie auf null und steht dann, bis der Drucker die nächste Schicht meldet.
+  if (lead > CLOCK_STOP_LEAD_SECONDS - 0.5) rate *= Math.max(0, (CLOCK_STOP_LEAD_SECONDS - lead)/0.5);
+  clock.printTime = Math.min(layerStarts[layerCount]*0.99999, clock.printTime + elapsedSeconds*rate);
+  const consumed = elapsedSeconds*adjustment; clock.pendingCorrection = Math.abs(consumed) >= Math.abs(clock.pendingCorrection) ? 0 : clock.pendingCorrection - consumed;
+}
+// Meldung des Druckers einarbeiten (bei jeder Abfrage des Servers)
+function clockSync(viewState, now) {
+  const viewer = viewState.viewer, report = viewState.sync;
+  if (!viewer.layers || !report || !(report.layer >= 1) || report.state === "FINISH") { viewState.clock = null; return; }
+  if (report.state !== "RUNNING") { if (viewState.clock) { clockRun(viewState, now); viewState.clock.heldLayer = report.layer; } return; }      // Pause: Uhr steht
+  if (report.elapsed == null) { viewState.clock = null; return; }               // Beginn der Schicht unbekannt (mitten im Druck eingestiegen)
+  const layerStarts = clockLayerStarts(viewState), layerCount = viewer.layers.length, layerIndex = Math.min(report.layer - 1, layerCount - 1);
+  // Wo die Uhr stehen sollte. Wichtig: Der Drucker meldet noch Schicht layerIndex, also ist er höchstens an deren Ende. Dauert
+  // eine Schicht viel länger als berechnet (die erste z. B. wegen Wartezeiten aufs Aufheizen, deren Dauer nicht im
+  // G-Code steht), darf der Sollwert nicht einfach mit der verstrichenen Zeit in die nächsten Schichten weiterlaufen.
+  const targetTime = Math.min(layerStarts[layerIndex+1], layerStarts[layerIndex] + (report.elapsed + CLOCK_REPORT_LAG_SECONDS) * report.speed/100);
+  const clock = viewState.clock;
+  if (!clock || clock.model !== viewer.model) { viewState.clock = { printTime: targetTime, lastUpdate: now, pendingCorrection: 0, model: viewer.model }; return; }
+  clockRun(viewState, now);
+  if (clock.heldLayer != null) { if (clock.heldLayer === report.layer) return; clock.heldLayer = null; clock.printTime = targetTime; clock.pendingCorrection = 0; clock.wasReset = true; return; }   // nach einer Pause: erst ab der nächsten Schicht wieder
+  const deviation = clock.printTime - targetTime;
+  // Während einer Unterbrechung steht der Drucker genau am Sollwert (die Zeit zählt nicht weiter): die Uhr dorthin stellen,
+  // statt die Abweichung erst nach dem Wechsel abzubauen. War die Anzeige voraus, bleibt sie stehen, bis der Drucker aufholt.
+  if (report.hold) { if (deviation < 0) { clock.printTime = targetTime; clock.wasReset = true; } clock.pendingCorrection = Math.max(0, deviation); return; }
+  if (Math.abs(deviation) > CLOCK_HARD_RESET_SECONDS) { clock.printTime = targetTime; clock.pendingCorrection = 0; clock.wasReset = true; }      // weit daneben: neu stellen (die Düse fährt gleitend hinüber)
+  else clock.pendingCorrection = deviation;
+}
+// Animation: bei jedem Bildaufbau des Browsers die Uhr weiterlaufen lassen, die Position neu berechnen und zeichnen.
+// Gezeichnet wird nur, wenn die Ansicht sichtbar ist, und höchstens etwa 60-mal je Sekunde.
+function animate(now) {
+  requestAnimationFrame(animate);
+  if (document.hidden) return;
+  for (const printerId in views) {
+    const viewState = views[printerId], viewer = viewState.viewer, report = viewState.sync;
+    if (!viewer.layers || !report || viewState.modelKey == null || viewState.isOffscreen) continue;
+    if (now - (viewState.lastDrawTime || 0) < 15) continue;
+    const layerCount = viewer.layers.length;
+    let doneLayers = 0, progress = 0, nozzlePosition = null;
+    if (report.state === "FINISH") doneLayers = progress = layerCount;
+    else if (report.layer >= 1) {
+      const clock = viewState.clock;
+      if (clock && clock.model === viewer.model) {
+        clockRun(viewState, now);
+        const layerStarts = clockLayerStarts(viewState), layerIndex = clockLayer(layerStarts, clock.printTime), fraction = Math.max(0, Math.min(0.9999, (clock.printTime - layerStarts[layerIndex]) / (layerStarts[layerIndex+1] - layerStarts[layerIndex])));
+        doneLayers = layerIndex; progress = layerIndex + fraction; nozzlePosition = viewer.nozzlePositionAt(layerIndex, fraction);
+        // Wurde die Uhr neu gestellt, springt die Düse nicht: Sie fährt von dort, wo sie zuletzt gezeichnet wurde, hinüber
+        // (etwa 250 mm/s, mindestens 0,25 s, höchstens 0,9 s, sanft anfahrend und bremsend).
+        if (clock.wasReset) { clock.wasReset = false; if (viewer.nozzlePosition && nozzlePosition) {
+            const distance = Math.hypot(nozzlePosition[0]-viewer.nozzlePosition[0], nozzlePosition[1]-viewer.nozzlePosition[1], nozzlePosition[2]-viewer.nozzlePosition[2]);
+            if (distance > 1) viewState.glide = { from: viewer.nozzlePosition.slice(), startTime: now, durationMs: Math.max(250, Math.min(900, distance/0.25)) }; } }
+        if (viewState.glide && nozzlePosition) { const glide = viewState.glide, glideFraction = (now - glide.startTime)/glide.durationMs;
+          if (glideFraction >= 1) viewState.glide = null;
+          else { const eased = glideFraction*glideFraction*(3 - 2*glideFraction); nozzlePosition = nozzlePosition.map((coordinate, axis) => glide.from[axis] + (coordinate - glide.from[axis])*eased); } }
+      } else doneLayers = progress = Math.min(report.layer - 1, layerCount - 1);       // ohne Uhr: nur die fertigen Schichten
+    }
+    const hasMoved = (!!nozzlePosition !== !!viewer.nozzlePosition) || (nozzlePosition && viewer.nozzlePosition && (nozzlePosition[0] !== viewer.nozzlePosition[0] || nozzlePosition[1] !== viewer.nozzlePosition[1] || nozzlePosition[2] !== viewer.nozzlePosition[2]));
+    if (doneLayers !== viewer.completedLayers || progress !== viewer.estimatedProgress || hasMoved) { viewer.completedLayers = doneLayers; viewer.estimatedProgress = progress; viewer.nozzlePosition = nozzlePosition; viewer.draw(); viewState.lastDrawTime = now; }
+  }
+}
+requestAnimationFrame(animate);
+window.addEventListener("resize", () => { for (const printerId in views) { const printerElement = document.getElementById("p-" + printerId); if (printerElement) fitPrinterLayout(printerElement); views[printerId].viewer.draw(); } });
+
+// ---------------------------------------------------------------- Alle Daten: links die Gruppen, rechts die gewählte Gruppe
+const cellHtml = value => /^#[0-9A-Fa-f]{6}$/.test(String(value)) ? `<span class="sw" style="background:${value}"></span>${escapeHtml(value)}` : escapeHtml(value);
+function groupHtml(group) {
+  let html = `<div class="tbox"><table class="kv">${group.rows.map(row => `<tr><th>${escapeHtml(row[0])}</th><td>${cellHtml(row[1])}</td></tr>`).join("")}</table></div>`;
+  for (const table of group.tables || [])
+    html += `<h4>${escapeHtml(table.title)}</h4><div class="tbox"><table class="list"><tr>${table.head.map(heading => `<th>${escapeHtml(heading)}</th>`).join("")}</tr>` +
+         table.rows.map(row => `<tr>${row.map(cellValue => `<td>${cellHtml(cellValue)}</td>`).join("")}</tr>`).join("") + `</table></div>`;
+  return html;
+}
+const RAW_KEY = "Rohdaten";
+async function loadDetails(printerId) {
+  const printerElement = document.getElementById("p-" + printerId); if (!printerElement) return;
+  const detailsBox = printerElement.querySelector(".more"), navigation = detailsBox.querySelector(".mnav"), detailsBody = detailsBox.querySelector(".mbody"), encodedId = encodeURIComponent(printerId);
+  let groups; try { groups = await (await fetch(`/api/details/${encodedId}`)).json(); } catch { return; }
+  // Schlüssel ohne die Anzahl in Klammern, damit die Auswahl hält, wenn sich die Anzahl ändert
+  const items = groups.map(group => ({ key: group.title.replace(/ \(\d+\)$/, ""), title: group.title, group })).concat([{ key: RAW_KEY, title: RAW_KEY }]);
+  let currentKey = localStorage.getItem("daten_gruppe"); if (!items.some(item => item.key === currentKey)) currentKey = items[0].key;
+  const signature = items.map(item => item.title).join("|");
+  if (navigation.dataset.sig !== signature) { navigation.dataset.sig = signature;
+    navigation.innerHTML = items.map(item => `<button type="button" data-k="${escapeHtml(item.key)}">${escapeHtml(item.title)}</button>`).join("");
+    navigation.querySelectorAll("button").forEach(button => button.onclick = () => { localStorage.setItem("daten_gruppe", button.dataset.k); loadDetails(printerId); }); }
+  navigation.querySelectorAll("button").forEach(button => { const isActive = button.dataset.k === currentKey; button.classList.toggle("on", isActive); button.setAttribute("aria-pressed", isActive); });
+  if (currentKey === RAW_KEY) {
+    try { const rawData = await (await fetch(`/api/raw/${encodedId}`)).json();
+      let preElement = detailsBody.querySelector("pre"); if (!preElement) { detailsBody._html = null; detailsBody.innerHTML = `<p class="hint" style="margin:0">Alle Felder, wie der Drucker sie meldet.</p><pre></pre>`; preElement = detailsBody.querySelector("pre"); }
+      const rawText = JSON.stringify(rawData, null, 1); if (preElement.textContent !== rawText) { const scrollTop = preElement.scrollTop; preElement.textContent = rawText; preElement.scrollTop = scrollTop; } } catch {}
+    return;
+  }
+  const html = groupHtml(items.find(item => item.key === currentKey).group);
+  if (detailsBody._html !== html) { detailsBody._html = html; detailsBody.innerHTML = html; }      // nur bei Änderung neu aufbauen, damit markierter Text markiert bleibt
+}
+
+async function post(path, body, button) {
+  const messageElement = document.getElementById("loginMsg");
+  button.disabled = true; messageElement.textContent = "Bitte warten…";
+  try {
+    const answer = await (await fetch(path, { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(body) })).json();
+    messageElement.textContent = answer.message;
+    // Drucker eingetragen oder angemeldet: Einrichtung schließen, der Drucker erscheint darunter
+    if (answer.ok && path !== "/api/login/code") { history.replaceState(null, "", location.pathname); document.getElementById("mCode").value = ""; }
+  } catch { messageElement.textContent = "Server nicht erreichbar"; }
+  button.disabled = false;
+}
+const emailInput = document.getElementById("email"), codeInput = document.getElementById("code");
+document.getElementById("sendCode").onclick = event => post("/api/login/code", { email: emailInput.value }, event.target);
+document.getElementById("doManual").onclick = event => post("/api/printer", {
+  serial: document.getElementById("mSerial").value, ip: document.getElementById("mIp").value,
+  code: document.getElementById("mCode").value }, event.target);
+// Einen Drucker, der (noch) nie Daten geschickt hat, wieder entfernen - z. B. nach einem Tippfehler in der Seriennummer
+// Licht schalten: der Drucker meldet den neuen Zustand von selbst, die Anzeige folgt bei der nächsten Abfrage
+document.addEventListener("click", event => {
+  const lightButton = event.target.closest("button.lightBtn[data-id]"); if (!lightButton) return;      // nur der Lichtschalter, nicht die gleich aussehenden Links
+  lightButton.disabled = true;
+  fetch("/api/light", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ serial: lightButton.dataset.id, on: lightButton.dataset.on === "1" }) })
+    .then(response => response.json()).then(answer => { if (!answer.ok) alert(answer.message); }).catch(() => alert("Der Server ist nicht erreichbar."));
+});
+document.addEventListener("click", event => {
+  const removeLink = event.target.closest(".rmPrinter"); if (!removeLink) return;
+  event.preventDefault();
+  if (confirm(`Drucker ${removeLink.dataset.id} aus der Liste entfernen?`))
+    fetch("/api/printer/remove", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ serial: removeLink.dataset.id }) })
+      .then(() => location.reload());
+});
+document.getElementById("doLogin").onclick = event => post("/api/login", { email: emailInput.value, code: codeInput.value }, event.target);
+// ---------------------------------------------------------------- Formel mit den gelernten Messungen durchrechnen
+// Der Server rechnet alle Varianten der Anpassung an den gelernten Messungen durch: Jeder Abschnitt wird mit Faktoren
+// vorhergesagt, die nur aus den übrigen Abschnitten gelernt wurden (optimieren.py). Hier: Knopf, Fortschritt, Tabelle
+// und das Übernehmen einer Variante.
+let optimizerTimer = null, lastOptimizerHtml = "";
+function showOptimizer(state) {
+  const percentText = value => value.toFixed(2).replace(".", ",") + " %";
+  let html = `<h4>Formel mit den gelernten Messungen durchrechnen</h4>
+    <p>Probiert an allen bisher gelernten Messungen aus, mit welcher Einstellung der Anpassung die Schätzung am besten gewesen wäre:
+    Jeder Abschnitt eines Drucks wird mit Faktoren vorhergesagt, die nur aus den übrigen Abschnitten gelernt wurden. Es wird nichts gedruckt und nichts verändert, solange du keine Variante übernimmst.</p>
+    <p>Zurzeit benutzt: <b>${escapeHtml(state.active || "")}</b>${state.factory ? " (Werkseinstellung)" : ""}</p>
+    <div class="optBar"><button class="optRun" ${state.status === "läuft" ? "disabled" : ""}>${state.status === "läuft" ? `Rechnet … Variante ${state.done} von ${state.total}` : state.result ? "Neu durchrechnen" : "Jetzt durchrechnen"}</button>
+      ${state.factory ? "" : `<button class="optApply small" data-id="werk">Zurück zur Werkseinstellung</button>`}
+      ${state.t ? `<span style="color:var(--dim)">zuletzt gerechnet am ${escapeHtml(state.t)}</span>` : ""}</div>`;
+  const result = state.result;
+  const shouldChange = !!(result && result.best && result.best !== result.current);      // gibt es eine Variante, die sich wirklich lohnt?
+  if (result && result.advice) html += `<p class="optVerdict ${shouldChange ? "change" : "keep"}"><b>${shouldChange ? "Ergebnis: Eine andere Einstellung wäre besser." : "Ergebnis: Alles so lassen."}</b> ${escapeHtml(result.advice)}</p>`;
+  if (result && result.rows && result.rows.length) {
+    const basis = result.data, variants = result.rows.filter(row => row.opts), shown = variants.slice(0, 8);
+    const currentRow = variants.find(row => row.id === result.current); if (currentRow && !shown.includes(currentRow)) shown.push(currentRow);
+    const baseline = result.rows.find(row => !row.opts);
+    html += `<p>Grundlage: ${basis.obs} Messungen aus ${basis.prints} Druck${basis.prints === 1 ? "" : "en"} (${String(basis.hours).replace(".", ",")} Stunden Druckzeit), geteilt in ${basis.folds} Abschnitte.
+      Verglichen wird die mittlere Abweichung über Fenster von etwa drei Minuten Druckzeit, so wie oben im Kasten.${basis.skipped && basis.skipped.length ? ` Nicht dabei, weil zu wenig Druckzeit: ${basis.skipped.map(escapeHtml).join("; ")}.` : ""}</p>
+      <details class="optDetails"${shouldChange ? " open" : ""}><summary>Die einzelnen Varianten und ihre Zahlen</summary>
+      <p>Jede Zeile ist eine Art, aus den Messungen zu lernen. Die Zahlen sagen, wie weit die Schätzung damit von der echten Druckzeit entfernt gewesen wäre. <b>Kleiner ist besser.</b> Die Zeilen sind nach der ersten Zahl sortiert, „Platz“ ist der Rang unter allen ${variants.length} Varianten.</p>
+      <ul><li><b>Fehler im Schnitt:</b> so weit lag die Schätzung über drei Minuten Druckzeit im Mittel daneben. Das ist die Zahl, nach der entschieden wird.</li>
+        <li><b>Fehler an schlechten Stellen:</b> in 9 von 10 Fällen war der Fehler kleiner als dieser Wert.</li>
+        <li><b>Ohne Ausgleich im Druck:</b> derselbe Fehler, wenn die Schätzung sich während des Drucks nicht an dessen Tempo anpassen dürfte. Zeigt, wie gut die gelernten Faktoren allein sind.</li></ul>
+      <table><tr><th>Platz</th><th>Einstellung</th><th class="num">Fehler im Schnitt</th><th class="num">Fehler an schlechten Stellen</th><th class="num">Ohne Ausgleich im Druck</th><th></th></tr>
+      ${shown.map(row => `<tr class="${row.id === result.current ? "cur" : ""}"><td class="num">${variants.indexOf(row) + 1}</td><td>${escapeHtml(row.label)}${row.id === result.best && shouldChange ? `<span class="tag">empfohlen</span>` : ""}</td>
+        <td class="num">${percentText(row.with.mean)}</td><td class="num">${percentText(row.with.p90)}</td><td class="num">${percentText(row.raw.mean)}</td>
+        <td>${row.id === result.current ? `<span class="tag now">wird gerade benutzt</span>` : `<button class="optApply small" data-id="${row.id}">Übernehmen</button>`}</td></tr>`).join("")}
+      ${baseline ? `<tr class="base"><td></td><td>Zum Vergleich: ${escapeHtml(baseline.label)}</td><td class="num">${percentText(baseline.with.mean)}</td><td class="num">${percentText(baseline.with.p90)}</td><td class="num">${percentText(baseline.raw.mean)}</td><td></td></tr>` : ""}</table>
+      <p>Gezeigt sind die besten ${Math.min(8, variants.length)} von ${variants.length} Varianten${currentRow && variants.indexOf(currentRow) >= 8 ? " und die jetzige" : ""}. Unterschiede von wenigen Hundertstel Prozent sind Zufall;
+      bei Bedingungen mit nur einem Druck stammen Lern- und Prüfabschnitte aus demselben Druck, das Ergebnis ist dort milder als bei einem wirklich fremden Druck.</p></details>`;
+  }
+  if (html !== lastOptimizerHtml) { lastOptimizerHtml = html; document.querySelectorAll(".opt").forEach(box => { box.innerHTML = html; }); }
+  else document.querySelectorAll(".opt:empty").forEach(box => { box.innerHTML = html; });
+  clearTimeout(optimizerTimer);
+  if (state.status === "läuft") optimizerTimer = setTimeout(loadOptimizer, 600);
+}
+function loadOptimizer() { fetch("/api/optimize").then(response => response.json()).then(showOptimizer).catch(() => {}); }
+document.addEventListener("click", event => {
+  const runButton = event.target.closest(".optRun"), applyButton = event.target.closest(".optApply");
+  if (!runButton && !applyButton) return;
+  const send = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    .then(response => response.json()).then(answer => { if (!answer.ok || applyButton) alert(answer.message); loadOptimizer(); }).catch(() => alert("Der Server ist nicht erreichbar."));
+  if (runButton) { runButton.disabled = true; send("/api/optimize", {}); }
+  else if (confirm(applyButton.dataset.id === "werk" ? "Zur Werkseinstellung der Anpassung zurückkehren?" : "Diese Einstellung für das Lernen übernehmen? Sie gilt ab sofort und lässt sich jederzeit zurücknehmen."))
+    send("/api/optimize/apply", { id: applyButton.dataset.id });
+});
+document.addEventListener("toggle", event => { if (event.target.matches && event.target.matches(".f-est") && event.target.open) loadOptimizer(); }, true);
+
+async function tick() {
+  try { const appState = await (await fetch("/api/state")).json(); render(appState);
+        for (const printer of appState.printers) loadDetails(printer.id); }
+  catch { document.getElementById("conn").textContent = "Server nicht erreichbar"; }
+}
+tick(); setInterval(tick, 2000);
+// ---- Unterseite Zeitraffer (#zeitraffer/<Seriennummer>): Videos vom Speicher des Druckers ansehen und herunterladen
+function timelapseSerialFromHash() { const match = /^#zeitraffer\/(.+)$/.exec(location.hash); return match ? decodeURIComponent(match[1]) : null; }
+function formatFileSize(bytes) { return bytes == null ? "" : bytes >= 1048576 ? (bytes/1048576).toFixed(1).replace(".", ",") + " MB" : Math.max(1, Math.round(bytes/1024)) + " KB"; }
+function formatTimelapseStart(seconds) {
+  if (!seconds) return "Zeitpunkt unbekannt";
+  const date = new Date(seconds*1000);
+  return date.toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" }) + ", " + date.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) + " Uhr"; }
+let timelapseLoadNumber = 0;
+async function showTimelapsePage() {
+  const serial = timelapseSerialFromHash(), page = document.getElementById("timelapsePage");
+  page.hidden = !serial; document.getElementById("printers").hidden = !!serial;
+  if (!serial) { const player = document.getElementById("timelapsePlayer"); if (player.open) player.close(); return; }
+  const loadNumber = ++timelapseLoadNumber, list = document.getElementById("timelapseList"), message = document.getElementById("timelapseMessage");
+  list.innerHTML = ""; document.getElementById("timelapseCount").textContent = ""; message.textContent = "Liste wird vom Drucker geholt…";
+  let result;
+  try { const response = await fetch("/api/timelapse/" + encodeURIComponent(serial)); if (!response.ok) throw new Error(response.status); result = await response.json(); }
+  catch (error) { result = { videos: [], error: "Die Liste konnte nicht geladen werden." }; }
+  if (loadNumber !== timelapseLoadNumber) return;                      // inzwischen wurde eine andere Seite gewählt
+  document.getElementById("timelapseTitle").textContent = "Zeitraffer" + (result.printer ? " – " + result.printer : "");
+  if (result.error) { message.textContent = result.error; return; }
+  message.textContent = result.videos.length ? "" : "Auf dem Speicher des Druckers liegt kein Zeitraffer. Angezeigt werden die Videos auf dem USB-Stick; was im internen Speicher des Druckers liegt, ist von hier nicht erreichbar.";
+  document.getElementById("timelapseCount").textContent = result.videos.length === 1 ? "1 Video" : result.videos.length ? result.videos.length + " Videos" : "";
+  const base = "/api/timelapse/" + encodeURIComponent(serial);
+  list.innerHTML = result.videos.map(video => { const name = encodeURIComponent(video.name), title = video.job || "Unbekannter Druck";
+    return `<article class="timelapseCard"><button class="timelapseThumb" data-video="${base}/video/${name}" data-title="${escapeHtml(title)}" title="Ansehen"><img loading="lazy" alt="Vorschaubild ${escapeHtml(title)}" src="${base}/thumb/${encodeURIComponent(video.name.replace(/\.[^.]+$/, ".jpg"))}" onerror="this.remove()"></button>
+      <div class="timelapseInfo"><b title="${escapeHtml(title)}">${escapeHtml(title)}</b><span class="hint">${escapeHtml(formatTimelapseStart(video.started))}${video.size != null ? " · " + formatFileSize(video.size) : ""}</span>
+      <div class="timelapseActions"><button data-video="${base}/video/${name}" data-title="${escapeHtml(title)}">Ansehen</button><a href="${base}/video/${name}?download=1" download="${escapeHtml(video.name)}">Herunterladen</a></div></div></article>`; }).join("");
+}
+document.getElementById("timelapseList").addEventListener("click", event => {
+  const playButton = event.target.closest("[data-video]"); if (!playButton) return;
+  const player = document.getElementById("timelapsePlayer"), video = player.querySelector("video");
+  document.getElementById("timelapsePlayerTitle").textContent = playButton.dataset.title;
+  video.src = playButton.dataset.video; player.showModal(); video.play().catch(() => {});
+});
+document.getElementById("timelapsePlayerClose").addEventListener("click", () => document.getElementById("timelapsePlayer").close());
+document.getElementById("timelapsePlayer").addEventListener("close", () => { const video = document.querySelector("#timelapsePlayer video"); video.pause(); video.removeAttribute("src"); video.load(); });
+window.addEventListener("hashchange", showTimelapsePage);
+showTimelapsePage();
+</script>
+</body>
+</html>

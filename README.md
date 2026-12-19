@@ -1,0 +1,208 @@
+# Bambu Monitor
+
+Eine Übersichtsseite für Bambu-Lab-Drucker, die ganz im eigenen Netz läuft: Fortschritt, Temperaturen, Lüfter,
+Filament, Kamerabild und eine 3D-Ansicht des laufenden Drucks, die mitverfolgt, wo der Drucker gerade ist.
+
+Gedacht ist es in erster Linie für einen kleinen Server im Heimnetz, der dauernd läuft (Raspberry Pi, Mini-PC,
+Container): Er zeichnet jeden Druck auf, und die Seite ist von jedem Gerät im Haus aus erreichbar. Wer keinen Server
+hat oder es nur ausprobieren will, kann dasselbe als Windows-App benutzen.
+
+Das Programm spricht direkt mit dem Drucker. Das Bambu-Konto wird höchstens einmal gebraucht, um den Zugangscode
+des Druckers abzuholen; wer ihn von Hand einträgt, braucht es gar nicht. Der Drucker bleibt dabei ganz normal mit
+der Bambu-Cloud verbunden, ein Umstellen auf den LAN-Modus ist nicht nötig.
+
+![Bambu Monitor während eines Drucks: 3D-Ansicht mit Kamerabild, Auftrag, Temperaturen, Filament und Lüfter](bilder/uebersicht.png)
+
+> Dieses Projekt stammt nicht von Bambu Lab und ist mit der Firma nicht verbunden. „Bambu Lab“ und die Namen der
+> Drucker sind Marken ihres Inhabers.
+
+## Was es kann
+
+- **Status:** Auftrag, Fortschritt, Schicht, Vorbereitungsschritte, Temperaturen, Lüfter, Tür, Licht
+- **Filament:** Fächer mit Farbe, Sorte und Restmenge; bei Druckern mit Düsenwechsler auch Düse und Temperatur je Fach
+- **3D-Ansicht:** Der G-Code der Druckdatei als Linien oder als Körper, in den Farben der Spulen oder nach
+  Linientyp; die Ansicht läuft mit dem Druck mit
+- **Kamerabild:** direkt vom Drucker, klein im Bild oder groß
+- **Eigene Zeitrechnung:** Restzeit und Uhrzeit des Druckendes aus einer Bewegungssimulation, die mit jedem Druck
+  aus den wirklichen Schichtzeiten dazulernt; nach dem Druck der Vergleich von Vorhersage und Wirklichkeit
+- **Archiv:** Jeder Druck wird mit Druckdatei und gemessenen Zeiten abgelegt
+- **Zeitraffer:** Videos vom Speicher des Druckers ansehen und herunterladen
+- **Licht schalten:** der einzige Steuerbefehl; alles andere ist reine Anzeige
+
+## Stand
+
+Entwickelt und geprüft an einem **Bambu Lab H3C**. Für andere Modelle (A1, P1, P2S, X1, H2) sind Anpassungen
+eingebaut, die nur nach fremdem Quelltext entstanden und an keinem solchen Gerät ausprobiert sind; sie sind im Code
+mit `UNGETESTET` markiert. Rückmeldungen dazu sind willkommen. Die Diagnosedatei (Knopf oben rechts auf der Seite)
+sammelt dafür Protokoll und Druckerdaten, ohne Seriennummern, Adressen und Zugangsdaten.
+
+Die Oberfläche und die Kommentare im Code sind auf Deutsch.
+
+## Was der Drucker braucht
+
+- Er muss im selben Netz sein wie der Rechner, auf dem das Programm läuft.
+- Für die 3D-Ansicht: ein Speichermedium im Drucker (USB-Stick oder SD-Karte, je nach Modell) und die Einstellung,
+  gesendete Druckdateien darauf zu speichern. Ohne das gibt es Status und Kamera, aber keine 3D-Ansicht.
+- Für das Kamerabild bei Modellen mit Videokamera (X1, H2, H3): am Drucker „LAN Only Liveview“ einschalten.
+- Die Kamera zeigt ihr Bild immer nur einem Zuschauer. Schaut gerade Bambu Studio oder die Handy-App zu, bleibt das
+  Bild hier schwarz.
+
+## Installation
+
+Es gibt zwei Wege. Beide zeigen dieselbe Seite und können dasselbe.
+
+| | Server (empfohlen) | Windows-App |
+|---|---|---|
+| Für wen | wer einen Rechner hat, der dauernd läuft | wer es ausprobieren will oder keinen Server hat |
+| Zeichnet Drucke auf | immer | nur solange die App läuft |
+| Erreichbar von | jedem Gerät im Heimnetz, im Browser | nur an diesem Rechner |
+| Aufwand | etwa zehn Minuten | herunterladen und starten |
+
+### Server unter Linux
+
+Beschrieben für Debian, Ubuntu und Raspberry Pi OS; so läuft es bei der Entwicklung (Debian 12, Python 3.11).
+Die Befehle als `root` ausführen oder `sudo` davorsetzen.
+
+**1. Voraussetzungen installieren**
+
+```
+apt update
+apt install -y git python3 python3-venv
+```
+
+**2. Einen eigenen Benutzer für den Dienst anlegen und den Quelltext holen**
+
+```
+useradd --system --home /opt/bambu-monitor --shell /usr/sbin/nologin bambu
+git clone https://github.com/RicardoHipp/bambu-monitor.git /opt/bambu-monitor
+```
+
+**3. Python-Umgebung anlegen und die Pakete installieren**
+
+```
+python3 -m venv /opt/bambu-monitor/.venv
+/opt/bambu-monitor/.venv/bin/python -m pip install paho-mqtt av
+chown -R bambu: /opt/bambu-monitor
+```
+
+**4. Als Dienst einrichten**, damit der Server beim Hochfahren von selbst startet. Die Datei
+`/etc/systemd/system/bambu-monitor.service` mit diesem Inhalt anlegen:
+
+```
+[Unit]
+Description=Bambu Monitor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=bambu
+WorkingDirectory=/opt/bambu-monitor
+Environment=BAMBU_HOST=0.0.0.0
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/bambu-monitor/.venv/bin/python /opt/bambu-monitor/server.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`BAMBU_HOST=0.0.0.0` macht die Seite im Heimnetz erreichbar. Ohne diese Zeile antwortet der Server nur auf dem
+Rechner selbst.
+
+**5. Dienst starten**
+
+```
+systemctl daemon-reload
+systemctl enable --now bambu-monitor
+systemctl status bambu-monitor
+```
+
+**6. Seite öffnen:** an einem beliebigen Gerät im Heimnetz `http://<Adresse-des-Servers>:8765` aufrufen. Die Adresse
+des Servers zeigt `hostname -I`.
+
+**Aktualisieren**
+
+```
+cd /opt/bambu-monitor
+sudo -u bambu git pull
+systemctl restart bambu-monitor
+```
+
+Ein Neustart mitten im Druck unterbricht die Aufzeichnung dieses Drucks kurz; der Druck selbst läuft ungestört weiter.
+
+**Protokoll ansehen:** `journalctl -u bambu-monitor -f` oder die Datei `/opt/bambu-monitor/logs/server.log`.
+
+### Windows-App
+
+Unter [Releases](https://github.com/RicardoHipp/bambu-monitor/releases) die Datei `BambuMonitor.zip` herunterladen,
+entpacken und `BambuMonitor.exe` starten. Python muss dafür nicht installiert sein. Die App wird von GitHub aus dem
+Quelltext dieses Repositorys gebaut; das Protokoll jedes Baus steht unter „Actions“. Alles Weitere steht in der
+beiliegenden `LIESMICH.txt`.
+
+Windows warnt beim ersten Start vor einem unbekannten Herausgeber, weil die App nicht signiert ist: „Weitere
+Informationen“ und dann „Trotzdem ausführen“ wählen.
+
+### Aus dem Quelltext unter Windows
+
+Für alle, die am Programm arbeiten wollen. Gebraucht werden [Python](https://www.python.org/downloads/) (3.11 oder
+neuer, beim Installieren „Add python.exe to PATH“ ankreuzen) und [Git](https://git-scm.com/download/win).
+
+```
+git clone https://github.com/RicardoHipp/bambu-monitor.git
+cd bambu-monitor
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+start_server.bat
+```
+
+`start_server.bat` startet den Server und öffnet die Seite <http://127.0.0.1:8765> im Browser. `app.py` zeigt
+dieselbe Seite in einem eigenen Fenster mit Symbol im Infobereich, `app_bauen.bat` verpackt sie zur Windows-App.
+
+## Einrichten
+
+Beim ersten Aufruf führt die Seite durch die Einrichtung. Zwei Wege:
+
+- **Mit dem Bambu-Konto:** E-Mail-Adresse eintragen, den Code aus der Bestätigungsmail eintragen. Das Programm holt
+  damit den Zugangscode des Druckers ab. Ein Passwort wird nicht gebraucht.
+- **Von Hand:** IP-Adresse und Zugangscode des Druckers eintragen. Beides steht am Bildschirm des Druckers in den
+  Netzwerkeinstellungen. Dieser Weg kommt ganz ohne Bambu-Konto aus.
+
+Die Seite hat keine eigene Anmeldung. Sie ist für das Heimnetz gedacht und gehört nicht offen ins Internet.
+
+## Wo die Daten liegen
+
+Alles bleibt auf dem eigenen Rechner: im Ordner `data/` (Zugangscode, Anmeldung, Gelerntes), `archive/` (Drucke)
+und `logs/`, auf dem Server also unter `/opt/bambu-monitor`. In der Windows-App liegt dasselbe unter
+`%LOCALAPPDATA%\BambuMonitor`. Diese Ordner enthalten
+Zugangsdaten und gehören nicht in ein öffentliches Repository; die `.gitignore` schließt sie aus.
+
+## Aufbau
+
+| Datei | Aufgabe |
+|---|---|
+| `server.py` | Webserver, Verbindung zum Drucker, Zeitrechnung, Archiv |
+| `details.py` | Deutung der Druckerdaten (Schritte, Lüfter, Filament, Düsen, Modelle) |
+| `gcodeview.py` | Druckdatei holen, G-Code in Bahnen zerlegen, Bewegungssimulation |
+| `camera.py` | Kamerabild |
+| `zeitraffer.py` | Zeitraffer-Videos vom Drucker |
+| `optimieren.py`, `nachrechnen.py`, `lernen_neu_aufbauen.py` | Zeitrechnung an archivierten Drucken prüfen und nachstellen |
+| `app.py` | Windows-App |
+| `web/index.html` | die Seite |
+
+## Quellen und Dank
+
+Wie der Drucker im eigenen Netz angesprochen wird und was seine Meldungen bedeuten, ist zum großen Teil aus dem
+Quelltext anderer Projekte gelernt:
+
+- [Bambu Studio](https://github.com/bambulab/BambuStudio) (AGPL-3.0): Namen der Druckschritte (hier ins Deutsche
+  übersetzt), Farben der Linientypen, Zuordnung der Lüfter, Zähler der Düsen
+- [ha-bambulab](https://github.com/greghesp/ha-bambulab) (MIT): Erkennung der Modelle, Türfühler, Filamenteinheiten
+- [Bambuddy](https://github.com/maziggy/bambuddy) (AGPL-3.0) und [BambuBoard](https://github.com/t0nyz0/BambuBoard) (MIT): Ablageorte
+  der Druckdateien auf den verschiedenen Modellen
+- [OctoEverywhere](https://github.com/QuinnDamerell/OctoPrint-OctoEverywhere) (AGPL-3.0): Hinweis zur Bauraumtemperatur bei
+  Modellen ohne Fühler
+
+## Lizenz
+
+[GNU Affero General Public License, Version 3](LICENSE) (AGPL-3.0).

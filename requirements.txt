@@ -1,0 +1,9 @@
+# Server (server.py): Verbindung zum Drucker und Kamerabild
+paho-mqtt>=2.2
+av>=19.1
+
+# Nur für die Windows-App (app.py, app_bauen.bat)
+pywebview>=6.2
+pystray>=0.19
+pillow>=13.0
+pyinstaller>=6.22

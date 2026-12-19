@@ -1,0 +1,58 @@
+# Baut die Windows-App aus genau dem Quelltext dieses Repositorys.
+#   - Wird eine Version markiert (Tag wie v1.0.0), entsteht ein Release mit der ZIP-Datei zum Herunterladen.
+#   - Von Hand gestartet (Actions > "Windows-App bauen" > Run workflow) entsteht nur die ZIP als Artefakt zum Ausprobieren.
+name: Windows-App bauen
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write      # nötig, um das Release anzulegen
+
+jobs:
+  bauen:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Python-Umgebung anlegen
+        run: |
+          python -m venv .venv
+          .venv\Scripts\python -m pip install --upgrade pip
+          .venv\Scripts\python -m pip install -r requirements.txt
+
+      - name: App bauen
+        shell: cmd
+        run: app_bauen.bat
+
+      # Die App enthält fremde Programmteile (Python, FFmpeg über PyAV, pystray, pywebview, paho-mqtt, Pillow ...).
+      # Deren Lizenztexte gehören in die ZIP; die Liste entsteht aus den wirklich installierten Paketen.
+      - name: Lizenztexte beilegen
+        run: |
+          .venv\Scripts\python lizenzen_sammeln.py dist\BambuMonitor\LIZENZEN-FREMDER-TEILE.txt
+          Copy-Item LICENSE dist\BambuMonitor\LIZENZ.txt
+          Copy-Item lizenzen\*.txt dist\BambuMonitor\
+          Remove-Item dist\BambuMonitor.zip
+          Compress-Archive -Path dist\BambuMonitor -DestinationPath dist\BambuMonitor.zip
+
+      # GitHub packt ein Artefakt beim Herunterladen selbst als ZIP. Deshalb wird hier der Ordner abgelegt und nicht die
+      # fertige ZIP - sonst läge eine ZIP in der ZIP. Im Release (nächster Schritt) hängt die ZIP direkt.
+      - name: App als Artefakt ablegen
+        uses: actions/upload-artifact@v4
+        with:
+          name: BambuMonitor
+          path: |
+            dist
+            !dist/BambuMonitor.zip
+
+      - name: Release anlegen
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" dist/BambuMonitor.zip --title "Bambu Monitor ${{ github.ref_name }}" --generate-notes
