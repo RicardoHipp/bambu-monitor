@@ -207,6 +207,11 @@ Beim ersten Aufruf führt die Seite durch die Einrichtung. Zwei Wege:
 
 Die Seite hat keine eigene Anmeldung. Sie ist für das Heimnetz gedacht und gehört nicht offen ins Internet.
 
+**Für Bildschirmfotos und Videos:** Mit `?vorfuehrung` in der Adresse (zum Beispiel
+`http://<Adresse-des-Servers>:8765/?vorfuehrung`) steht statt des Druckernamens „Mein Drucker“ da. Der Name enthält
+oft die Seriennummer oder Teile davon. Auf der Zeitraffer-Seite steht die Seriennummer zusätzlich in der Adresszeile
+des Browsers; die also nicht mit aufnehmen.
+
 ## Wenn etwas nicht funktioniert
 
 Das Programm kann eine **Diagnosedatei** erstellen, mit der sich ein Fehler auch ohne Zugriff auf deinen Drucker

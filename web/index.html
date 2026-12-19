@@ -557,7 +557,7 @@ function infoHtml(printer, stateClass) {
   // dafür ist immer gleich hoch (.jobSlot), damit der Kasten seine Größe nicht ändert, wenn der Inhalt wechselt.
   const stageMarkup = stageHtml(printer.stage, printer.id), printResultMarkup = printResultHtml(printer);
   return `
-    <div class="top"><span class="name">${escapeHtml(printer.name)}</span><span class="model">${escapeHtml(printer.model)}</span>
+    <div class="top"><span class="name">${escapeHtml(shownPrinterName(printer.name))}</span><span class="model">${escapeHtml(printer.model)}</span>
       <span class="badge ${stateClass}">${escapeHtml(printer.stage && printer.stage.pos ? "Bereitet vor" : printerStateLabels[printer.state] || printer.state || "Bereit")}</span>
       <span class="meta">${statusChips.join(" · ")}${printer.age_s == null ? ` · <a href="#" class="rmPrinter" data-id="${escapeHtml(printer.id)}">Eintrag entfernen</a>` : ""}</span></div>
     <div class="side">
@@ -586,6 +586,10 @@ function infoHtml(printer, stateClass) {
       </section>
     </div>`;
 }
+// Vorführmodus für Bildschirmfotos und Videos: Mit ?vorfuehrung in der Adresse (z. B. http://server:8765/?vorfuehrung)
+// steht statt des Druckernamens „Mein Drucker“ da. Der Name enthält oft die Seriennummer oder Teile davon.
+const DEMO_MODE = new URLSearchParams(location.search).has("vorfuehrung");
+function shownPrinterName(name) { return DEMO_MODE ? "Mein Drucker" : name; }
 function render(appState) {
   document.getElementById("conn").innerHTML =
     `<span class="acct"><i class="${/^angemeldet/.test(appState.cloud || "") ? "ok" : ""}"></i>Bambu-Konto ${escapeHtml(appState.cloud)}</span><a href="#login" onclick="location.hash='#login'">Einrichtung</a><a href="/api/diagnose/download?zeit=${Date.now()}" download title="Lädt Protokoll und Druckerdaten als ZIP-Datei herunter, ohne Seriennummern und Zugangsdaten">Diagnosedatei</a>`;
@@ -1765,7 +1769,7 @@ async function showTimelapsePage() {
   try { const response = await fetch("/api/timelapse/" + encodeURIComponent(serial)); if (!response.ok) throw new Error(response.status); result = await response.json(); }
   catch (error) { result = { videos: [], error: "Die Liste konnte nicht geladen werden." }; }
   if (loadNumber !== timelapseLoadNumber) return;                      // inzwischen wurde eine andere Seite gewählt
-  document.getElementById("timelapseTitle").textContent = "Zeitraffer" + (result.printer ? " – " + result.printer : "");
+  document.getElementById("timelapseTitle").textContent = "Zeitraffer" + (result.printer ? " – " + shownPrinterName(result.printer) : "");
   if (result.error) { message.textContent = result.error; return; }
   message.textContent = result.videos.length ? "" : "Auf dem Speicher des Druckers liegt kein Zeitraffer. Angezeigt werden die Videos auf dem USB-Stick; was im internen Speicher des Druckers liegt, ist von hier nicht erreichbar.";
   document.getElementById("timelapseCount").textContent = result.videos.length === 1 ? "1 Video" : result.videos.length ? result.videos.length + " Videos" : "";
