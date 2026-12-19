@@ -71,16 +71,24 @@ Für Debian, Ubuntu und Raspberry Pi OS. Geprüft auf einem frischen Debian 12 (
 Ein Befehl richtet alles ein: Systempakete, einen eigenen Benutzer für den Dienst, den Quelltext unter
 `/opt/bambu-monitor`, die Python-Umgebung und den Dienst. Am Ende nennt das Skript die Adresse der Seite.
 
+Als `root` angemeldet (so ist es auf einem frischen Debian oder in einem Container üblich):
+
 ```
-curl -fsSL https://raw.githubusercontent.com/RicardoHipp/bambu-monitor/main/install.sh | sudo bash
+wget -qO- https://raw.githubusercontent.com/RicardoHipp/bambu-monitor/main/install.sh | bash
+```
+
+Als normaler Benutzer mit `sudo` (Ubuntu, Raspberry Pi OS):
+
+```
+wget -qO- https://raw.githubusercontent.com/RicardoHipp/bambu-monitor/main/install.sh | sudo bash
 ```
 
 Wer ein Skript aus dem Netz nicht ungesehen als `root` ausführen will, lädt es zuerst herunter und liest es:
 
 ```
-curl -fsSLO https://raw.githubusercontent.com/RicardoHipp/bambu-monitor/main/install.sh
+wget https://raw.githubusercontent.com/RicardoHipp/bambu-monitor/main/install.sh
 less install.sh
-sudo bash install.sh
+bash install.sh
 ```
 
 **Aktualisieren:** dasselbe Skript noch einmal ausführen, es liegt auch unter `/opt/bambu-monitor/install.sh`.

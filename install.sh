@@ -2,7 +2,8 @@
 # Bambu Monitor auf einem Linux-Server einrichten oder aktualisieren (Debian, Ubuntu, Raspberry Pi OS).
 #
 #   Aufruf als root:   bash install.sh
-#   oder in einem Zug: curl -fsSL https://raw.githubusercontent.com/RicardoHipp/bambu-monitor/main/install.sh | sudo bash
+#   oder in einem Zug: wget -qO- https://raw.githubusercontent.com/RicardoHipp/bambu-monitor/main/install.sh | bash
+#                      (wget, weil ein frisches Debian weder curl noch sudo mitbringt)
 #
 # Was das Skript tut:
 #   1. Systempakete installieren (git, python3, python3-venv)
