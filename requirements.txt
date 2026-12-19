@@ -1,6 +1,7 @@
-# Server (server.py): Verbindung zum Drucker und Kamerabild
+# Server (server.py): Verbindung zum Drucker und Kamerabild (numpy braucht das Kamerabild zum Umrechnen der Bilder)
 paho-mqtt>=2.2
-av>=19.1
+av>=17.1
+numpy
 
 # Nur für die Windows-App (app.py, app_bauen.bat)
 pywebview>=6.2

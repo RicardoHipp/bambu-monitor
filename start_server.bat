@@ -22,7 +22,7 @@ if not exist ".venv\Scripts\python.exe" (
     echo FEHLER: Die Python-Umgebung fehlt: %cd%\.venv
     echo Einmalig anlegen mit:
     echo     python -m venv .venv
-    echo     .venv\Scripts\python -m pip install paho-mqtt av
+    echo     .venv\Scripts\python -m pip install paho-mqtt av numpy
     pause
     exit /b 1
 )

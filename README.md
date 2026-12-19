@@ -117,7 +117,7 @@ git clone https://github.com/RicardoHipp/bambu-monitor.git /opt/bambu-monitor
 
 ```
 python3 -m venv /opt/bambu-monitor/.venv
-/opt/bambu-monitor/.venv/bin/python -m pip install paho-mqtt av
+/opt/bambu-monitor/.venv/bin/python -m pip install paho-mqtt av numpy
 chown -R bambu: /opt/bambu-monitor
 ```
 

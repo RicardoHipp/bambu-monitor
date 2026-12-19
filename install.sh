@@ -76,8 +76,8 @@ fi
 
 step "Python-Umgebung und Pakete"
 [ -x "${INSTALL_DIR}/.venv/bin/python" ] || as_service_user python3 -m venv "${INSTALL_DIR}/.venv"
-as_service_user "${INSTALL_DIR}/.venv/bin/python" -m pip install --quiet --no-cache-dir --disable-pip-version-check --upgrade paho-mqtt av
-as_service_user "${INSTALL_DIR}/.venv/bin/python" -c 'import paho.mqtt.client, av; print("paho-mqtt und av", av.__version__, "sind da")'
+as_service_user "${INSTALL_DIR}/.venv/bin/python" -m pip install --quiet --no-cache-dir --disable-pip-version-check --upgrade paho-mqtt av numpy
+as_service_user "${INSTALL_DIR}/.venv/bin/python" -c 'import paho.mqtt.client, av, numpy; print("paho-mqtt, av", av.__version__, "und numpy", numpy.__version__, "sind da")'
 
 step "Dienst einrichten"
 cat > "${SERVICE_FILE}" <<EOF
