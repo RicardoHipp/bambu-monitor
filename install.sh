@@ -36,6 +36,7 @@ command -v systemctl >/dev/null 2>&1 || fail "systemd fehlt. Ohne systemd lässt
 
 step "Systempakete installieren"
 export DEBIAN_FRONTEND=noninteractive
+export LC_ALL=C.UTF-8          # frische Container haben oft keine Sprache eingerichtet; das erspart die Warnungen der Paketverwaltung
 apt-get update -qq
 apt-get install -y -qq git python3 python3-venv ca-certificates >/dev/null
 python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' \
