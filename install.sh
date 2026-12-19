@@ -38,10 +38,13 @@ command -v systemctl >/dev/null 2>&1 || fail "systemd fehlt. Ohne systemd lässt
 step "Systempakete installieren"
 export DEBIAN_FRONTEND=noninteractive
 export LC_ALL=C.UTF-8          # frische Container haben oft keine Sprache eingerichtet; das erspart die Warnungen der Paketverwaltung
-apt-get update -qq
-apt-get install -y -qq git python3 python3-venv ca-certificates >/dev/null
-python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' \
-  || fail "Python $(python3 -c 'import platform; print(platform.python_version())') ist zu alt, gebraucht wird 3.11 oder neuer."
+apt-get update -qq \
+  || fail "Die Paketverwaltung kann ihre Listen nicht laden (Meldung direkt darüber). Bei einer Version, die der Hersteller nicht mehr pflegt, gibt es die Paketquellen nicht mehr; sonst die Netzverbindung prüfen."
+apt-get install -y -qq git python3 python3-venv ca-certificates >/dev/null \
+  || fail "Die Systempakete ließen sich nicht installieren (Meldung direkt darüber)."
+# Geprüft mit Python 3.10 (Ubuntu 22.04), 3.11 (Debian 12) und 3.13; älteres ist nicht ausprobiert.
+python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' \
+  || fail "Python $(python3 -c 'import platform; print(platform.python_version())') ist zu alt, gebraucht wird 3.10 oder neuer."
 
 step "Benutzer \"${SERVICE_USER}\" für den Dienst"
 if id "${SERVICE_USER}" >/dev/null 2>&1; then
@@ -97,7 +100,14 @@ WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
 systemctl enable --quiet "${SERVICE_NAME}"
-systemctl restart "${SERVICE_NAME}"
+# Erst anhalten und nachsehen, ob der Port dann frei ist. Hält ihn ein anderes Programm, könnte der Dienst nicht
+# starten - und die Prüfung unten würde trotzdem eine Antwort bekommen, nämlich von dem anderen Programm.
+systemctl stop "${SERVICE_NAME}" 2>/dev/null || true
+port_answers() { python3 -c "import socket; socket.create_connection(('127.0.0.1', ${PORT}), timeout=2).close()" >/dev/null 2>&1; }
+if port_answers; then
+  fail "Port ${PORT} ist schon belegt, von einem anderen Programm als diesem Dienst. Welches, zeigt: ss -ltnp | grep ${PORT}. Dieses Programm beenden und das Skript noch einmal ausführen."
+fi
+systemctl start "${SERVICE_NAME}"
 
 # Warten, bis die Seite antwortet (höchstens 30 Sekunden) - erst dann gilt die Installation als gelungen
 answered=""
@@ -105,7 +115,8 @@ for _ in $(seq 1 30); do
   if python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${PORT}/', timeout=2)" >/dev/null 2>&1; then answered="ja"; break; fi
   sleep 1
 done
-[ -n "${answered}" ] || fail "Der Dienst läuft, aber die Seite antwortet nicht auf Port ${PORT}. Das Protokoll zeigt den Grund: journalctl -u ${SERVICE_NAME} -n 50"
+[ -n "${answered}" ] || fail "Die Seite antwortet nicht auf Port ${PORT}. Das Protokoll zeigt den Grund: journalctl -u ${SERVICE_NAME} -n 50"
+[ "$(systemctl is-active "${SERVICE_NAME}")" = "active" ] || fail "Der Dienst ist nach dem Start wieder ausgefallen. Das Protokoll zeigt den Grund: journalctl -u ${SERVICE_NAME} -n 50"
 
 address="$(hostname -I 2>/dev/null | awk '{print $1}')"
 printf '\nFertig. Bambu Monitor läuft als Dienst "%s".\n' "${SERVICE_NAME}"

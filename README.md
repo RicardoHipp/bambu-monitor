@@ -64,7 +64,8 @@ Es gibt zwei Wege. Beide zeigen dieselbe Seite und können dasselbe.
 
 ### Server unter Linux
 
-Für Debian, Ubuntu und Raspberry Pi OS. Geprüft auf einem frischen Debian 12 (Python 3.11).
+Für Debian, Ubuntu und Raspberry Pi OS, mit Python 3.10 oder neuer. Geprüft auf einem frischen Debian 12 und einem
+frischen Ubuntu 22.04; auf Raspberry Pi OS ist es nicht ausprobiert.
 
 #### Mit dem Installationsskript
 
@@ -181,7 +182,7 @@ Informationen“ und dann „Trotzdem ausführen“ wählen.
 
 ### Aus dem Quelltext unter Windows
 
-Für alle, die am Programm arbeiten wollen. Gebraucht werden [Python](https://www.python.org/downloads/) (3.11 oder
+Für alle, die am Programm arbeiten wollen. Gebraucht werden [Python](https://www.python.org/downloads/) (3.10 oder
 neuer, beim Installieren „Add python.exe to PATH“ ankreuzen) und [Git](https://git-scm.com/download/win).
 
 ```
