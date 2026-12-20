@@ -21,9 +21,12 @@ VIDEO_NAME = re.compile(r"^[A-Za-z0-9_.\-]{1,120}\.(mp4|avi)$")          # nur e
 STARTED_IN_NAME = re.compile(r"(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})")
 LIST_KEEP_SECONDS = 20.0            # so lange gilt eine geholte Liste, bevor der Drucker erneut gefragt wird
 CACHE_LIMIT_BYTES = 2 * 1024 ** 3   # aelteste Videos im Zwischenspeicher weichen, wenn er groesser wird
+MEASURE_LIMIT_BYTES = 200 * 1024 ** 2   # zum Ausmessen des Bildformats wird kein groesseres Video geholt
+FORMAT_FILE = "format.json"         # gemerktes Bildformat der Videos dieses Druckers
 
 _printer_access = threading.Lock()  # immer nur ein Dateizugriff auf den Drucker zugleich
 _lists = {}                         # Seriennummer -> (Zeitpunkt, Liste)
+_measuring = set()                  # Seriennummern, deren Bildformat gerade ausgemessen wird
 
 
 def _connect(ip, code):
@@ -86,9 +89,13 @@ def list_videos(serial, ip, code):
     return videos
 
 
+def _cache_dir(data_dir, serial):
+    return os.path.join(data_dir, "zeitraffer", re.sub(r"[^A-Za-z0-9]", "", serial))
+
+
 def _trim_cache(cache_dir, keep_path):
     try:
-        files = [os.path.join(cache_dir, name) for name in os.listdir(cache_dir) if not name.endswith((".jpg", ".teil"))]
+        files = [os.path.join(cache_dir, name) for name in os.listdir(cache_dir) if not name.endswith((".jpg", ".teil", ".json"))]
         files = sorted(((os.path.getmtime(path), os.path.getsize(path), path) for path in files))
         total = sum(size for _, size, _ in files)
         for _, size, path in files:
@@ -106,7 +113,7 @@ def local_file(data_dir, serial, ip, code, name, expected_size=None):
     is_thumbnail = name.endswith(".jpg")
     if not (VIDEO_NAME.match(name) or (is_thumbnail and VIDEO_NAME.match(name[:-4] + ".mp4"))):
         raise ValueError("unzulaessiger Dateiname")
-    cache_dir = os.path.join(data_dir, "zeitraffer", re.sub(r"[^A-Za-z0-9]", "", serial))
+    cache_dir = _cache_dir(data_dir, serial)
     os.makedirs(cache_dir, exist_ok=True)
     path = os.path.join(cache_dir, name)
     if os.path.isfile(path) and (expected_size is None or os.path.getsize(path) == expected_size):
@@ -160,3 +167,46 @@ def job_at(jobs, started):
         return None
     matching = [job for job in jobs if job[0] - 120 <= started <= job[1]]
     return max(matching, key=lambda job: job[0])[2] if matching else None
+
+
+def aspect_ratio(data_dir, serial, ip, code, videos, log=None):
+    """Seitenverhältnis (Breite durch Höhe) der Zeitraffer dieses Druckers, oder None, solange es nicht bekannt ist.
+
+    Der Drucker liefert die Vorschaubilder quadratisch und seitlich gestaucht; die Seite braucht das wahre Format, um
+    sie richtig zu zeigen. Es wird ein einziges Mal gemessen - am kleinsten Video, im Hintergrund - und dann gemerkt
+    (data/zeitraffer/<Seriennummer>/format.json). Alle Videos eines Druckers stammen aus derselben Kamera."""
+    import json
+    format_path = os.path.join(_cache_dir(data_dir, serial), FORMAT_FILE)
+    try:
+        with open(format_path, encoding="utf-8") as file:
+            stored = json.load(file)
+        if stored.get("width") and stored.get("height"):
+            return round(stored["width"] / stored["height"], 4)
+    except (OSError, ValueError):
+        pass
+    measurable = [video for video in videos if video.get("size") and video["size"] <= MEASURE_LIMIT_BYTES]
+    if not measurable or serial in _measuring:
+        return None
+    smallest = min(measurable, key=lambda video: video["size"])
+    _measuring.add(serial)
+
+    def measure():
+        try:
+            import av
+            video_path = local_file(data_dir, serial, ip, code, smallest["name"], smallest["size"])
+            with av.open(video_path) as container:
+                codec = container.streams.video[0].codec_context
+                width, height = codec.width, codec.height
+            if width and height:
+                with open(format_path, "w", encoding="utf-8") as file:
+                    json.dump({"width": width, "height": height, "measured_on": smallest["name"]}, file)
+                if log:
+                    log.info("Zeitraffer: Bildformat %d x %d gemessen an %s", width, height, smallest["name"])
+        except Exception as error:               # Drucker nicht erreichbar, Datei unlesbar, av fehlt ...
+            if log:
+                log.warning("Zeitraffer: Bildformat nicht messbar: %s: %s", type(error).__name__, str(error)[:120])
+        finally:
+            _measuring.discard(serial)
+
+    threading.Thread(target=measure, daemon=True).start()
+    return None

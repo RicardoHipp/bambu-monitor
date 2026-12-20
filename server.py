@@ -1479,7 +1479,8 @@ class Handler(BaseHTTPRequestHandler):
             videos = zeitraffer.list_videos(serial, ip, code)
             if wants_list:
                 jobs = zeitraffer.jobs_from_archive(ARCHIVE_DIR)
-                self.send_json({"printer": printer_name, "videos": [dict(video, job=zeitraffer.job_at(jobs, video["started"])) for video in videos]})
+                self.send_json({"printer": printer_name, "videos": [dict(video, job=zeitraffer.job_at(jobs, video["started"])) for video in videos],
+                                "ratio": zeitraffer.aspect_ratio(DATA_DIR, serial, ip, code, videos, log)})
                 return
             if len(parts) != 3 or parts[1] not in ("thumb", "video"):
                 self.send_error(404); return

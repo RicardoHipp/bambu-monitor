@@ -37,8 +37,9 @@
   #timelapseList { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:16px; }
   .timelapseCard { background:var(--card); border-radius:var(--rc); overflow:hidden; display:flex; flex-direction:column; }
   /* Der Drucker liefert das Vorschaubild quadratisch (480 x 480), also seitlich gestaucht; das Video selbst ist quer
-     (am H3C 1680 x 1080). Deshalb wird das Bild auf das Seitenverhältnis des Videos zurückgestreckt. */
-  .timelapseThumb { display:block; width:100%; aspect-ratio:14/9; background:var(--well); border:0; padding:0; border-radius:0; min-height:0; cursor:pointer; }
+     (am H3C 1680 x 1080). Deshalb wird das Bild auf das Seitenverhältnis des Videos zurückgestreckt. Das Verhältnis
+     misst der Server einmal an einem Video (--timelapseRatio, siehe showTimelapsePage). */
+  .timelapseThumb { display:block; width:100%; aspect-ratio:var(--timelapseRatio, 14/9); background:var(--well); border:0; padding:0; border-radius:0; min-height:0; cursor:pointer; }
   .timelapseThumb img { display:block; width:100%; height:100%; object-fit:fill; }
   .timelapseInfo { padding:14px 16px 16px; display:flex; flex-direction:column; gap:4px; }
   .timelapseInfo b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -1776,6 +1777,13 @@ async function showTimelapsePage() {
   message.textContent = result.videos.length ? "" : "Auf dem Speicher des Druckers liegt kein Zeitraffer. Angezeigt werden die Videos auf dem USB-Stick; was im internen Speicher des Druckers liegt, ist von hier nicht erreichbar.";
   document.getElementById("timelapseCount").textContent = result.videos.length === 1 ? "1 Video" : result.videos.length ? result.videos.length + " Videos" : "";
   const base = "/api/timelapse/" + encodeURIComponent(serial);
+  // Seitenverhältnis der Vorschaubilder: vom Server am Video gemessen. Kennt er es noch nicht (er misst gerade im
+  // Hintergrund), gilt vorläufig das Format des Kamerabilds - es ist dieselbe Kamera - und kurz darauf wird nachgefragt.
+  const knownRatio = result.ratio || parseFloat(localStorage.getItem("kamera_format"));
+  if (knownRatio > 0.3 && knownRatio < 4) list.style.setProperty("--timelapseRatio", knownRatio); else list.style.removeProperty("--timelapseRatio");
+  if (!result.ratio && result.videos.length) setTimeout(async () => {
+    try { const measured = (await (await fetch("/api/timelapse/" + encodeURIComponent(serial))).json()).ratio;
+      if (measured && loadNumber === timelapseLoadNumber) list.style.setProperty("--timelapseRatio", measured); } catch (error) {} }, 8000);
   list.innerHTML = result.videos.map(video => { const name = encodeURIComponent(video.name), title = video.job || "Unbekannter Druck";
     return `<article class="timelapseCard"><button class="timelapseThumb" data-video="${base}/video/${name}" data-title="${escapeHtml(title)}" title="Ansehen"><img loading="lazy" alt="Vorschaubild ${escapeHtml(title)}" src="${base}/thumb/${encodeURIComponent(video.name.replace(/\.[^.]+$/, ".jpg"))}" onerror="this.remove()"></button>
       <div class="timelapseInfo"><b title="${escapeHtml(title)}">${escapeHtml(title)}</b><span class="hint">${escapeHtml(formatTimelapseStart(video.started))}${video.size != null ? " · " + formatFileSize(video.size) : ""}</span>
