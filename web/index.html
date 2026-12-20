@@ -786,7 +786,7 @@ class Viewer {
     let dragState = null;
     // Maus: ziehen = drehen, Umschalt+ziehen oder rechte/mittlere Taste = verschieben, Rad = zoomen (auf den Mauszeiger zu),
     // Doppelklick = Ansicht zurücksetzen
-    canvas.addEventListener("pointerdown", event => { event.preventDefault(); dragState = [event.clientX, event.clientY, event.button !== 0 || event.shiftKey]; canvas.setPointerCapture(event.pointerId); });
+    canvas.addEventListener("pointerdown", event => { event.preventDefault(); this.anchorCenterToSurface(); dragState = [event.clientX, event.clientY, event.button !== 0 || event.shiftKey]; canvas.setPointerCapture(event.pointerId); });
     // Die Seite selbst darf sich beim Bedienen der Ansicht nicht bewegen: kein automatisches Scrollen mit der mittleren
     // Maustaste, kein Markieren (und Mitscrollen) beim Ziehen über den Rand hinaus, kein Ziehen des Bildes.
     for (const eventName of ["mousedown", "auxclick", "dragstart", "selectstart"]) canvas.addEventListener(eventName, event => event.preventDefault());
@@ -800,6 +800,7 @@ class Viewer {
       else { this.azimuth -= deltaX*0.008; this.elevation = Math.max(0.05, Math.min(1.5, this.elevation + deltaY*0.006)); }
       dragState[0] = event.clientX; dragState[1] = event.clientY; this.draw(); });
     canvas.addEventListener("wheel", event => { event.preventDefault(); if (!this.layers) return;
+      this.anchorCenterToSurface();
       const oldZoom = this.zoom, newZoom = Math.max(0.004, Math.min(6, oldZoom * (event.deltaY > 0 ? 1.15 : 0.87))), zoomRatio = newZoom / oldZoom;
       // den Punkt unter dem Mauszeiger festhalten
       const canvasRect = canvas.getBoundingClientRect(), normalizedX = ((event.clientX - canvasRect.left) / canvasRect.width)*2 - 1, normalizedY = 1 - ((event.clientY - canvasRect.top) / canvasRect.height)*2;
@@ -810,6 +811,27 @@ class Viewer {
       this.center = this.homeCenter.slice(); this.zoom = 1; this.azimuth = -0.95; this.elevation = 0.5; this.fieldOfView = 0.6; this.draw(); });
   }
   // Kamera: Abstand, Blickrichtung und die Achsen der Bildebene
+  // Der Blickpunkt ist die Bildmitte, um ihn wird gedreht, und sein Abstand zur Kamera bestimmt, wie weit ein Mausweg
+  // verschiebt und wie stark ein Raddreh zoomt. Zoomt man auf den Mauszeiger, wandert er nur seitlich mit - er kann
+  // dann frei in der Luft vor der Kamera hängen, weit vor der Fläche, die man ansieht. Die Folge: Verschieben und
+  // Drehen bewegen das Bild kaum noch, am stärksten bei hohem Zoom und flachem Blick auf die Ränder des Betts.
+  // Deshalb wird der Blickpunkt vor jeder Bedienung auf die Fläche gesetzt, auf die die Bildmitte zeigt: die Höhe der
+  // Schicht, die gerade gedruckt wird, und neben dem Teil das Bett. Die Kamera bleibt dabei, wo sie ist - das Bild
+  // ändert sich nicht, nur der Abstand stimmt wieder.
+  anchorCenterToSurface() {
+    if (!this.layers || this.surfaceHeight == null) return;
+    const basis = this.cameraBasis(), fullDistance = this.radius*2.7;
+    const cameraPosition = this.center.map((value, i) => value + basis.back[i]*basis.distance);
+    const hitOnPlane = planeHeight => { const distanceAlongView = (cameraPosition[2] - planeHeight) / basis.back[2];      // Blickrichtung ist -back
+      return { distanceAlongView, point: cameraPosition.map((value, i) => value - basis.back[i]*distanceAlongView) }; };
+    let hit = hitOnPlane(this.surfaceHeight);
+    const [minX, minY, maxX, maxY] = this.model.bbox || [0, 0, 0, 0];
+    const isOverPart = hit.point[0] >= minX && hit.point[0] <= maxX && hit.point[1] >= minY && hit.point[1] <= maxY;
+    if (!isOverPart && this.bedHeight != null) hit = hitOnPlane(this.bedHeight);
+    const newZoom = hit.distanceAlongView / fullDistance;
+    if (!(newZoom >= 0.004 && newZoom <= 6)) return;      // Kamera unter der Fläche oder Fläche außerhalb des Zoombereichs: lassen, wie es ist
+    this.center = hit.point; this.zoom = newZoom;
+  }
   cameraBasis() { const distance = this.radius*2.7*this.zoom, cosElevation = Math.cos(this.elevation), sinElevation = Math.sin(this.elevation), cosAzimuth = Math.cos(this.azimuth), sinAzimuth = Math.sin(this.azimuth);
     const back = [cosElevation*cosAzimuth, cosElevation*sinAzimuth, sinElevation], right = normalize(cross([0, 0, 1], back)), up = cross(back, right);
     return { distance, back, right, up, halfHeight: distance*Math.tan(this.fieldOfView/2) }; }
@@ -1174,6 +1196,7 @@ class Viewer {
     // Ausnahme: Beim A1 und A1 mini fährt das Bett vor und zurück, nicht in der Höhe; dort steigt die Düse.
     const isBedSlinger = /\bA1\b/i.test((this.model.conditions && this.model.conditions.printer_model) || "");
     const bedOffsetZ = isBedSlinger ? 0 : topZ - nozzleZ;
+    this.surfaceHeight = nozzleZ + bedOffsetZ; this.bedHeight = bedOffsetZ;      // Höhen im Bild, für anchorCenterToSurface
     // Wie viele Bildpunkte eine 0,2 mm hohe Bahn im Bild einnimmt. Darunter (fern) wird die Körper-Ansicht geglättet:
     // weichere Beleuchtung (u_detailLevel) und ein intern 1,6-fach feiner gerechnetes Bild, das der Browser wieder verkleinert.
     let pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
