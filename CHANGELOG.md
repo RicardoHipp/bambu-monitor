@@ -7,6 +7,19 @@ Repository schon enthalten ist, aber noch in keiner Version zum Herunterladen.
 
 ### Neu
 
+- **Glut in der Ansicht „Realistisch“:** Frisch Gedrucktes glüht wie flüssiges Eisen, beginnend kräftig rot, über
+  tiefrot zu dunkelrot, dann die Filamentfarbe; mit einem Lichthof um das Glühende und einem warmen Licht an der Düse.
+  Die Glut hält dort 12 statt 6 Sekunden. Vorher kam das Glühen in dieser Ansicht nur als blasses Lachsrosa an, weil die
+  Helligkeitsanpassung von three.js sehr helle Farben zu Weiß hin mischt.
+- **Vorschau in jeder Darstellung:** Das Menü unten rechts in der 3D-Ansicht hat jetzt die Arten Linien, Körper,
+  Linientyp und Realistisch und darunter einen Haken „Vorschau“. Mit ihm zeigt jede Art auch den Teil, der noch nicht
+  gedruckt ist: „durchsichtig“ blass und durchscheinend, „voll“ genau so, wie er gedruckt aussehen wird, also das
+  fertige Teil, ohne Düse. Die eigene Art „Körper + Vorschau“ entfällt; wer sie gewählt hatte, bekommt Körper mit durchsichtiger
+  Vorschau. Die Linien zeigten den Rest bisher immer blass, jetzt nur mit dem Haken (bisherige Wahl bleibt erhalten).
+- **Druckplatte in der Ansicht „Realistisch“:** Die Platte sieht so aus wie die im Slicer gewählte (aus der
+  Druckdatei, „curr_bed_type“): strukturierte PEI-Platte warmgrau mit hellen Sprenkeln (Körnung aus einer Nahaufnahme einer echten Platte), glatte PEI-Platte golden und glänzend,
+  Engineering-, Cool- und SuperTack-Platte dunkel. Dazu abgerundete Ecken und darunter das Heizbett. Am Drucker
+  verglichen ist bisher nur die strukturierte PEI-Platte; die übrigen sind nach Produktbildern eingestellt.
 - **3D-Ansicht ohne USB-Stick:** Die Druckdatei kommt jetzt aus dem internen Speicher des Druckers, über denselben
   Dateidienst wie die Zeitraffer. Ein Speichermedium und die Einstellung „Gesendete Dateien auf externem Speicher“
   sind dafür nicht mehr nötig. Geht der Dateidienst nicht (ältere Modelle), holt das Programm die Datei wie bisher

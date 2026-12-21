@@ -384,7 +384,8 @@ def _conditions(text):
             # Farbe je Filament laut Slicer (Reihenfolge wie im Projekt, Filament 1 zuerst)
             "colours": [colour.strip() for colour in setting("filament_colour").split(";")] if setting("filament_colour") else [],
             "bed": _bed_bounds(setting("printable_area")),
-            "printer_model": setting("printer_model").strip('"')}
+            "printer_model": setting("printer_model").strip('"'),
+            "bed_type": setting("curr_bed_type").strip('"')}         # im Slicer gewählte Druckplatte, z. B. "Textured PEI Plate"
 
 
 def _simulate(moves, limits, machine):

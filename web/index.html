@@ -157,8 +157,22 @@
     background-position:left 12px center, right 12px center; background-size:19px, 11px;
     color:var(--text); font:inherit; font-size:14px; font-weight:600; appearance:none; -webkit-appearance:none; cursor:pointer; color-scheme:dark; box-shadow:0 4px 14px rgba(0,0,0,.5); }
   .modeSelect:hover { background-color:rgba(58,58,60,.95); border-color:rgba(255,255,255,.45); }
-  .modeSelect option { background:#1c1c1e; color:#fff; }
-  .vstage.swapped .modeSelect { display:none; }
+  .modeSelect { text-align:left; width:auto; min-width:200px; white-space:nowrap; }      /* wächst mit „… + Vorschau“ nach links */
+  .vstage.swapped .modeSelect, .vstage.swapped .modeMenu { display:none; }
+  /* Menü der Darstellung: Art der Darstellung, darunter Haken "Vorschau" und die Wahl durchsichtig/voll */
+  .modeMenu { position:absolute; right:10px; bottom:60px; z-index:4; width:200px; box-sizing:border-box; padding:6px; border-radius:var(--rk);
+    border:1px solid rgba(255,255,255,.22); background:rgba(28,28,30,.96); box-shadow:0 8px 24px rgba(0,0,0,.6); font-size:14px; }
+  .modeMenu[hidden] { display:none; }
+  .modeMenu button.modeItem { display:block; width:100%; min-height:0; padding:7px 10px; border:0; border-radius:8px; background:none; color:var(--text); font:inherit; text-align:left; cursor:pointer; }
+  .modeMenu button.modeItem:hover { background:rgba(255,255,255,.08); }
+  .modeMenu button.modeItem.on { background:rgba(51,140,237,.28); font-weight:600; }
+  .modeMenu hr { border:0; border-top:1px solid rgba(255,255,255,.14); margin:6px 2px; }
+  .modeMenu label.previewToggle { display:flex; align-items:center; gap:8px; padding:6px 10px; cursor:pointer; }
+  .modeMenu label.previewToggle input { width:16px; height:16px; margin:0; accent-color:#338ced; }
+  .modeMenu .previewKind { display:flex; gap:4px; padding:2px 6px 4px; }
+  .modeMenu .previewKind button { flex:1; min-height:0; padding:5px 0; border-radius:7px; border:1px solid rgba(255,255,255,.2); background:none; color:var(--text); font:inherit; font-size:13px; cursor:pointer; }
+  .modeMenu .previewKind button.on { background:rgba(51,140,237,.35); border-color:rgba(51,140,237,.8); font-weight:600; }
+  .modeMenu .previewKind button:disabled { opacity:.35; cursor:default; }
   .vbar .camBtn { margin-left:auto; display:inline-flex; align-items:center; gap:8px; }
   .camBtn .live { width:8px; height:8px; border-radius:50%; background:currentColor; opacity:.55; }
   .camBtn.off .live { background:#ff453a; opacity:1; animation:livePulse 1.6s ease-in-out infinite; }
@@ -683,12 +697,15 @@ function render(appState) {
             <div class="cdHead">Versatz von Hand</div>
             <label class="cdOffset"><input type="range" min="-10" max="10" step="0.1" aria-label="Versatz der Animation in Sekunden"><b>0,0 s</b><button type="button" title="Versatz zurück auf null">0</button></label>
           </div><button class="camBtn" title="Kamerabild einschalten"><i class="live" aria-hidden="true"></i><span>Kamera einschalten</span></button><div class="kindLegend" hidden aria-label="Farben der Linientypen"></div>
-            <select class="modeSelect" aria-label="Darstellung" title="Darstellung der 3D-Ansicht">
-              <option value="lines" title="Bahnen als Linien">Linien</option>
-              <option value="solid" title="Bahnen als Körper mit Licht und Schatten">Körper</option>
-              <option value="solid+" title="Körper, dazu die kommenden Schichten blass">Körper + Vorschau</option>
-              <option value="solidtypes" title="Körper, eingefärbt nach Linientyp wie in Bambu Studio">Linientyp</option>
-              <option value="real" title="Wie der Körper, mit Material, Glanz, weichem Schatten und sichtbaren Schichtrillen (braucht mehr Rechenleistung)">Realistisch</option></select><div class="pip" hidden><button class="camX" hidden title="Kamera ausschalten" aria-label="Kamera ausschalten">×</button></div>
+            <button type="button" class="modeSelect" aria-haspopup="true" aria-expanded="false" title="Darstellung der 3D-Ansicht"><span class="modeName">Körper</span></button>
+            <div class="modeMenu" hidden role="menu" aria-label="Darstellung">
+              <button type="button" class="modeItem" data-mode="lines" title="Bahnen als Linien">Linien</button>
+              <button type="button" class="modeItem" data-mode="solid" title="Bahnen als Körper mit Licht und Schatten">Körper</button>
+              <button type="button" class="modeItem" data-mode="solidtypes" title="Körper, eingefärbt nach Linientyp wie in Bambu Studio">Linientyp</button>
+              <button type="button" class="modeItem" data-mode="real" title="Wie der Körper, mit Material, Glanz, weichem Schatten und sichtbaren Schichtrillen (braucht mehr Rechenleistung)">Realistisch</button>
+              <hr><label class="previewToggle" title="Den noch nicht gedruckten Teil zeigen"><input type="checkbox">Vorschau</label>
+              <div class="previewKind"><button type="button" data-kind="durchsichtig" title="Der Rest blass und durchscheinend">durchsichtig</button><button type="button" data-kind="voll" title="Der Rest genau so, wie er gedruckt aussehen wird: das fertige Teil">voll</button></div>
+            </div><div class="pip" hidden><button class="camX" hidden title="Kamera ausschalten" aria-label="Kamera ausschalten">×</button></div>
             <button class="swap" hidden title="Kamerabild und 3D-Ansicht tauschen" aria-label="Kamerabild und 3D-Ansicht tauschen">⇄</button></div></div>
         <div class="cam"></div>
         </section><div class="airbox"></div></div>
@@ -722,8 +739,15 @@ function render(appState) {
         else { const currentCameraView = viewState.viewer.currentCameraView(); if (!currentCameraView) return; localStorage.setItem(cameraViewStorageKey, JSON.stringify(currentCameraView)); }
         cameraViewButton.classList.add("saved"); setTimeout(() => cameraViewButton.classList.remove("saved"), 1200); };
       printerElement.querySelector(".homeView").onclick = () => { const viewState = views[printer.id]; if (viewState) viewState.viewer.canvas.dispatchEvent(new MouseEvent("dblclick")); };
-      printerElement.querySelector(".modeSelect").onchange = event => setDisplayMode(event.target.value);
-      printersRoot.appendChild(printerElement); markDisplayMode(["solid", "solid+", "solidtypes", "real"].includes(localStorage.getItem("ansicht")) ? localStorage.getItem("ansicht") : localStorage.getItem("ansicht") === "lines" ? "lines" : "solid");
+      const modeButton = printerElement.querySelector(".modeSelect"), modeMenu = printerElement.querySelector(".modeMenu");
+      const closeModeMenu = () => { modeMenu.hidden = true; modeButton.setAttribute("aria-expanded", "false"); };
+      modeButton.onclick = event => { event.stopPropagation(); modeMenu.hidden = !modeMenu.hidden; modeButton.setAttribute("aria-expanded", String(!modeMenu.hidden)); };
+      modeMenu.addEventListener("click", event => event.stopPropagation());
+      document.addEventListener("click", closeModeMenu); document.addEventListener("keydown", event => { if (event.key === "Escape") closeModeMenu(); });
+      modeMenu.querySelectorAll(".modeItem").forEach(item => item.onclick = () => { setDisplay({ mode: item.dataset.mode }); closeModeMenu(); });
+      modeMenu.querySelector(".previewToggle input").onchange = event => setDisplay({ preview: event.target.checked });
+      modeMenu.querySelectorAll(".previewKind button").forEach(button => button.onclick = () => setDisplay({ previewKind: button.dataset.kind }));
+      printersRoot.appendChild(printerElement); markDisplay();
     }
     const stateClass = printer.state === "RUNNING" ? "run" : (printer.state === "FAILED" || printer.state === "PAUSE") ? "warn" : "";
     printerElement.querySelector(".info").innerHTML = infoHtml(printer, stateClass);
@@ -842,7 +866,8 @@ class Viewer {
       void main(){
         if (u_drawMode == 1) { gl_FragColor = vec4(0.30,0.35,0.39,0.6); return; }       // Raster
         if (u_drawMode == 2) { gl_FragColor = vec4(1.0,0.75,0.2,1.0); return; }          // Duese
-        if (u_drawMode == 3) { if (v_progress < u_estimatedProgress) discard; gl_FragColor = vec4(0.6,0.65,0.7,0.07); return; }  // noch nicht gedruckt
+        if (u_drawMode == 3) { if (v_progress < u_estimatedProgress) discard; gl_FragColor = vec4(0.6,0.65,0.7,0.07); return; }  // noch nicht gedruckt, blass
+        if (u_drawMode == 4) { if (v_progress < u_estimatedProgress) discard; gl_FragColor = vec4(v_color, 1.0); return; }        // noch nicht gedruckt, Vorschau "voll"
         if (v_progress >= u_estimatedProgress) discard;
         // Filamentfarbe. Frisch Gedrucktes glüht und kühlt ab: u_glowSpan ist die Abkühlzeit,
         // ausgedrückt als Anteil der laufenden Schicht; je näher eine Stelle am aktuellen Stand liegt, desto heißer.
@@ -857,7 +882,7 @@ class Viewer {
     this.lineKindPalette = new Float32Array(PALETTE_SIZE*3);       // Farben der Linientypen, gleiche Aufhellung wie bei den Filamentfarben
     LINE_KINDS.forEach((kind, number) => { for (let channel = 0; channel < 3; channel++) this.lineKindPalette[number*3+channel] = parseInt(kind.colour.substr(1+2*channel, 2), 16)/255; });
     this.modelBuffer = gl.createBuffer(); this.gridBuffer = gl.createBuffer(); this.pointBuffer = gl.createBuffer();
-    const savedDisplayMode = localStorage.getItem("ansicht") || "solid"; this.isSolid = savedDisplayMode.startsWith("solid") || savedDisplayMode === "real"; this.isRealistic = this.keepSolidArrays = savedDisplayMode === "real"; this.showGhost = savedDisplayMode === "solid+"; this.colourByLineKind = savedDisplayMode === "solidtypes"; this.initSolidRendering();
+    const display = displaySettings(); this.isSolid = display.mode !== "lines"; this.isRealistic = this.keepSolidArrays = display.mode === "real"; this.preview = display.preview ? display.previewKind : null; this.colourByLineKind = display.mode === "solidtypes"; this.initSolidRendering();
     this.azimuth = -0.95; this.elevation = 0.5; this.zoom = 1; this.fieldOfView = 0.6; this.completedLayers = 0; this.estimatedProgress = 0; this.nozzlePosition = null;
     let dragState = null;
     // Maus: ziehen = drehen, Umschalt+ziehen oder rechte/mittlere Taste = verschieben, Rad = zoomen (auf den Mauszeiger zu),
@@ -1070,7 +1095,7 @@ class Viewer {
           gl_Position = u_viewProjection*vec4(worldPosition,1.0); v_lightSpacePosition = u_lightViewProjection*vec4(worldPosition,1.0); v_normal = a_normal; v_worldPosition = worldPosition; v_progress = a_progress;
           v_color = u_palette[int(a_filament + 0.5)]; }`,
       `precision highp float; varying vec3 v_normal, v_worldPosition, v_color; varying float v_progress; varying vec4 v_lightSpacePosition;
-        uniform vec3 u_lightDirection, u_eyePosition; uniform sampler2D u_shadowMap; uniform float u_completedLayers, u_estimatedProgress, u_shadowTexelSize, u_shadowBias, u_detailLevel, u_glowSpan; uniform int u_surfaceKind;
+        uniform vec3 u_lightDirection, u_eyePosition; uniform sampler2D u_shadowMap; uniform float u_completedLayers, u_estimatedProgress, u_drawLimit, u_shadowTexelSize, u_shadowBias, u_detailLevel, u_glowSpan; uniform int u_surfaceKind;
         float depthAt(vec2 uv){ return dot(texture2D(u_shadowMap, uv), vec4(1.0,1.0/255.0,1.0/65025.0,1.0/16581375.0)); }
         float shadow(float diffuse){ vec3 shadowCoord = v_lightSpacePosition.xyz/v_lightSpacePosition.w*0.5+0.5;
           if (shadowCoord.x < 0.0 || shadowCoord.x > 1.0 || shadowCoord.y < 0.0 || shadowCoord.y > 1.0 || shadowCoord.z > 1.0) return 1.0;
@@ -1082,7 +1107,7 @@ class Viewer {
           if (u_surfaceKind == 1) base = vec3(0.13,0.15,0.17);
           else if (u_surfaceKind == 2) base = vec3(0.20,0.20,0.215);        // Düse: mattes Schwarz (so hell, dass Kegel und Sechskant erkennbar bleiben)
           else if (u_surfaceKind == 3) base = v_color;                      // Filamentfaden, der oben in die Düse läuft: Farbe des gerade gedruckten Filaments
-          else { if (v_progress >= u_estimatedProgress) discard; base = v_color; }       // Filamentfarbe, auch in der laufenden Schicht (früher aufgehellt)
+          else { if (v_progress >= u_drawLimit) discard; base = v_color; }      // u_drawLimit: Stand des Drucks, mit Vorschau "voll" alles       // Filamentfarbe, auch in der laufenden Schicht (früher aufgehellt)
           // v_normal.xy: quer zur Bahn, Länge = Lage zwischen Mitte (0) und Kante (1); v_normal.z: 1 = Oberseite, 0 = Unterkante.
           // Oberseite eben (zeigt nach oben), erst im äußeren Fünftel zur Kante hin gerundet; Flanken zeigen zur Seite.
           float across = length(v_normal.xy); vec2 crossDirection = across > 0.0001 ? v_normal.xy/across : vec2(0.0);
@@ -1097,12 +1122,12 @@ class Viewer {
           vec3 halfVector = normalize(u_lightDirection + normalize(u_eyePosition - v_worldPosition)); float specular = u_surfaceKind == 1 ? 0.0 : u_surfaceKind == 2 ? pow(max(dot(normal, halfVector), 0.0), 5.0)*0.10 : pow(max(dot(normal, halfVector), 0.0), 24.0)*0.22*u_detailLevel;
           vec3 color = base*(0.42 + 0.58*diffuse*(0.25 + 0.75*shadowFactor)) + vec3(specular*shadowFactor);
           if (u_surfaceKind == 0) {      // frisch Gedrucktes glüht aus sich heraus (auch im Schatten) und kühlt auf die Filamentfarbe ab
-            float heat = u_glowSpan > 0.0 ? clamp(1.0 - (u_estimatedProgress - v_progress)/u_glowSpan, 0.0, 1.0) : 0.0;
+            float heat = u_glowSpan > 0.0 && v_progress < u_estimatedProgress ? clamp(1.0 - (u_estimatedProgress - v_progress)/u_glowSpan, 0.0, 1.0) : 0.0;
           vec3 hot = vec3(1.0,0.12,0.03);          // frisch gedruckt: rot, dann gleitend zur Filamentfarbe
             color = mix(color, hot*(0.80 + 0.20*diffuse), smoothstep(0.0, 1.0, heat)); }
           gl_FragColor = vec4(color, 1.0);
  }`);
-    this.solidUniforms = uniformLocations(this.solidProgram, ["u_viewProjection", "u_lightViewProjection", "u_lightDirection", "u_eyePosition", "u_shadowMap", "u_completedLayers", "u_estimatedProgress", "u_shadowTexelSize", "u_surfaceKind", "u_shadowBias", "u_detailLevel", "u_palette", "u_offset", "u_glowSpan"]);
+    this.solidUniforms = uniformLocations(this.solidProgram, ["u_viewProjection", "u_lightViewProjection", "u_lightDirection", "u_eyePosition", "u_shadowMap", "u_completedLayers", "u_estimatedProgress", "u_shadowTexelSize", "u_surfaceKind", "u_shadowBias", "u_detailLevel", "u_palette", "u_offset", "u_glowSpan", "u_drawLimit"]);
     this.solidGeometryBuffer = gl.createBuffer(); this.solidProgressBuffer = gl.createBuffer(); this.solidFilamentBuffer = gl.createBuffer(); this.solidLineKindBuffer = gl.createBuffer(); this.solidIndexBuffer = gl.createBuffer(); this.groundBuffer = gl.createBuffer();
     this.shadowMapSize = 2048; this.lightDirection = normalize([-0.42, -0.58, 0.70]);     // Richtung zur Lichtquelle
     // Düsenmodell in echter Größe (Millimeter), Spitze im Ursprung: flache Spitze (1 mm), Kegel, Sechskant zum
@@ -1263,7 +1288,8 @@ class Viewer {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.solidProgressBuffer); gl.bufferData(gl.ARRAY_BUFFER, cornerProgress, gl.DYNAMIC_DRAW);
     this.solidCornerProgress = this.keepSolidArrays ? cornerProgress : null;
   }
-  setSolidMode(enabled, showGhost, colourByLineKind, isRealistic) { this.isSolid = enabled && this.canDrawSolid; this.showGhost = !!showGhost; this.colourByLineKind = !!colourByLineKind;
+  // preview: null = nur das Gedruckte, "durchsichtig" = der Rest blass, "voll" = der Rest genau wie gedruckt (das fertige Teil)
+  setSolidMode(enabled, preview, colourByLineKind, isRealistic) { this.isSolid = enabled && this.canDrawSolid; this.preview = preview || null; this.colourByLineKind = !!colourByLineKind;
     this.isRealistic = !!isRealistic && this.isSolid;
     if (this.isRealistic !== !!this.keepSolidArrays) {      // die Felder der Bahnkörper nur behalten, solange "Realistisch" gewählt ist
       this.keepSolidArrays = this.isRealistic; if (this.isRealistic) this.solidBuiltForModel = null; else this.solidArrays = this.solidCornerProgress = null; }
@@ -1309,6 +1335,8 @@ class Viewer {
     const reachRadius = Math.max(this.radius*2.2, this.bedRadius || 0) + Math.hypot(center[0]-this.homeCenter[0], center[1]-this.homeCenter[1], center[2]-this.homeCenter[2]);
     const viewProjection = Matrix.multiply(Matrix.perspective(this.fieldOfView, width/height, Math.max(distance - reachRadius, distance/40, 0.05), distance + reachRadius), Matrix.lookAt(eyePosition, center, [0, 0, 1]));
     const drawSolid = this.isSolid && this.solidIndexCount > 0;
+    const drawLimit = this.preview === "voll" ? 1e9 : this.estimatedProgress;      // bis wohin Körper gezeichnet werden
+    const showNozzle = this.nozzlePosition && this.preview !== "voll";              // Vorschau "voll" zeigt das fertige Teil, ohne Düse
     // Ansicht "Realistisch": zeichnet three.js auf einer eigenen Fläche darüber (realistisch.js). Solange die Datei noch
     // lädt, oder wenn sie nicht zeichnen kann, bleibt es bei der Ansicht "Körper".
     if (this.realistic) {
@@ -1316,12 +1344,12 @@ class Viewer {
       if (this.isRealistic && drawSolid && this.solidArrays) {
         const layerNow = this.layers[Math.max(0, Math.min(layerCount - 1, Math.floor(this.estimatedProgress)))];
         try { isDrawn = this.realistic.render(this, { eyePosition, distance, bedOffsetZ, near: Math.max(distance - reachRadius, distance/40, 0.05), far: distance + reachRadius,
-                                                       glowSpan: this.nozzlePosition ? 6 / Math.max(this.layerDuration(layerNow), 0.5) : 0, detailLevel }); }
+                                                       glowSpan: this.nozzlePosition ? 12 / Math.max(this.layerDuration(layerNow), 0.5) : 0, detailLevel }); }      // Glut 12 s (sonst 6 s)
         catch (error) { console.error("Ansicht „Realistisch“ kann nicht zeichnen:", error); this.realistic.setShown(false); this.realistic = null; this.realisticFailed = true; return this.draw(); } }
       this.realistic.setShown(isDrawn); if (isDrawn) return; }
     let lightMatrix = null;
     gl.enable(gl.DEPTH_TEST);
-    const cameraKey = drawSolid ? [center[0], center[1], center[2], distance, this.azimuth, this.elevation, Math.floor(this.estimatedProgress)].join() : "";
+    const cameraKey = drawSolid ? [center[0], center[1], center[2], distance, this.azimuth, this.elevation, Math.floor(this.estimatedProgress), this.preview].join() : "";
     const isShadowMapFresh = drawSolid && this.shadowMapKey === cameraKey && !this.nozzlePosition && performance.now() - (this.shadowMapTime || 0) < 400;    // mit Düse bei jedem Bild neu: ihr Schatten muss genau mitwandern
     if (isShadowMapFresh) lightMatrix = this.shadowMapLightMatrix;
     if (drawSolid && !isShadowMapFresh) {   // Schattenkarte: der bisher gedruckte Teil aus Sicht der Lichtquelle (nicht bei jedem Bild neu)
@@ -1334,10 +1362,10 @@ class Viewer {
       lightMatrix = Matrix.multiply(Matrix.orthographic(-shadowHalfSize, shadowHalfSize, -shadowHalfSize, shadowHalfSize, radius*0.5, radius*6), Matrix.lookAt([center[0]+lightDirection[0]*radius*3, center[1]+lightDirection[1]*radius*3, center[2]+lightDirection[2]*radius*3], center, [0, 0, 1]));
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFramebuffer); gl.viewport(0, 0, this.shadowMapSize, this.shadowMapSize);
       gl.clearColor(1, 1, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND);
-      gl.useProgram(this.depthProgram); gl.uniformMatrix4fv(this.depthUniforms.u_lightViewProjection, false, lightMatrix); gl.uniform1f(this.depthUniforms.u_estimatedProgress, this.estimatedProgress);
+      gl.useProgram(this.depthProgram); gl.uniformMatrix4fv(this.depthUniforms.u_lightViewProjection, false, lightMatrix); gl.uniform1f(this.depthUniforms.u_estimatedProgress, drawLimit);
       gl.uniform3f(this.depthUniforms.u_offset, 0, 0, bedOffsetZ);
       this.bindSolidBuffers(false); gl.drawElements(gl.TRIANGLES, this.solidIndexCount, gl.UNSIGNED_INT, 0);
-      if (this.nozzlePosition) {
+      if (showNozzle) {
         gl.uniform3f(this.depthUniforms.u_offset, this.nozzlePosition[0], this.nozzlePosition[1], this.nozzlePosition[2] + bedOffsetZ);
         this.bindNozzleBuffer(false); gl.drawArrays(gl.TRIANGLES, 0, this.nozzleVertexCount + this.strandVertexCount); gl.uniform3f(this.depthUniforms.u_offset, 0, 0, 0); }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -1364,7 +1392,7 @@ class Viewer {
       gl.uniform3fv(uniforms.u_palette, this.colourByLineKind ? this.lineKindPalette : this.palette); gl.disableVertexAttribArray(3); gl.vertexAttrib1f(3, 0); gl.uniform3f(uniforms.u_offset, 0, 0, bedOffsetZ);
       gl.uniform3fv(uniforms.u_lightDirection, this.lightDirection); gl.uniform3fv(uniforms.u_eyePosition, eyePosition); gl.uniform1f(uniforms.u_shadowTexelSize, 1/this.shadowMapSize);
       gl.uniform1f(uniforms.u_shadowBias, this.shadowBiasOverride || this.shadowMapBias || 0.0018); gl.uniform1f(uniforms.u_detailLevel, detailLevel);
-      gl.uniform1f(uniforms.u_completedLayers, this.completedLayers); gl.uniform1f(uniforms.u_estimatedProgress, this.estimatedProgress); gl.uniform1f(uniforms.u_glowSpan, this.colourByLineKind ? 0 : glowSpan);      // in der Ansicht "Linientyp" kein Nachglühen: Es würde die Typfarben überdecken
+      gl.uniform1f(uniforms.u_completedLayers, this.completedLayers); gl.uniform1f(uniforms.u_estimatedProgress, this.estimatedProgress); gl.uniform1f(uniforms.u_drawLimit, drawLimit); gl.uniform1f(uniforms.u_glowSpan, this.colourByLineKind ? 0 : glowSpan);      // in der Ansicht "Linientyp" kein Nachglühen: Es würde die Typfarben überdecken
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.shadowMapTexture); gl.uniform1i(uniforms.u_shadowMap, 0);
       // Boden (empfängt den Schatten)
       gl.uniform1i(uniforms.u_surfaceKind, 1); gl.bindBuffer(gl.ARRAY_BUFFER, this.groundBuffer);
@@ -1373,7 +1401,7 @@ class Viewer {
       gl.disableVertexAttribArray(1); gl.vertexAttrib1f(1, -1); gl.drawArrays(gl.TRIANGLES, 0, 6);
       // gedruckter Teil
       gl.uniform1i(uniforms.u_surfaceKind, 0); this.bindSolidBuffers(true); gl.drawElements(gl.TRIANGLES, this.solidIndexCount, gl.UNSIGNED_INT, 0);
-      if (this.nozzlePosition) {      // Düse: Spitze an der vermuteten Position, wirft und empfängt Schatten
+      if (showNozzle) {      // Düse: Spitze an der vermuteten Position, wirft und empfängt Schatten
         gl.uniform1i(uniforms.u_surfaceKind, 2); gl.uniform3f(uniforms.u_offset, this.nozzlePosition[0], this.nozzlePosition[1], this.nozzlePosition[2] + bedOffsetZ); this.bindNozzleBuffer(true); gl.drawArrays(gl.TRIANGLES, 0, this.nozzleVertexCount);
         // Filamentfaden oben in der Düse, in der Farbe des Filaments, das an dieser Stelle gedruckt wird
         gl.uniform3fv(uniforms.u_palette, this.palette);      // der Faden hat immer die Filamentfarbe, auch in der Ansicht "Linientyp"
@@ -1381,27 +1409,47 @@ class Viewer {
         gl.uniform3f(uniforms.u_offset, 0, 0, 0); }
       gl.disableVertexAttribArray(2); gl.disableVertexAttribArray(3);
       gl.useProgram(this.lineProgram); gl.enable(gl.BLEND); this.bindLineBuffer(this.modelBuffer, true);
-      if (this.showGhost) {     // was noch kommt: blass als Linien (nur auf Wunsch, verdeckt sonst den Körper)
+      if (this.preview === "durchsichtig") {     // was noch kommt: blass als Linien (nur auf Wunsch, verdeckt sonst den Körper)
         gl.depthMask(false); gl.uniform1i(this.lineUniforms.u_drawMode, 3); gl.drawArrays(gl.LINES, 0, this.modelVertexCount); gl.depthMask(true); }
     } else {
       this.bindLineBuffer(this.modelBuffer, true); gl.uniform1i(this.lineUniforms.u_drawMode, 0); gl.drawArrays(gl.LINES, 0, this.modelVertexCount);
-      gl.depthMask(false); gl.uniform1i(this.lineUniforms.u_drawMode, 3); gl.drawArrays(gl.LINES, 0, this.modelVertexCount); gl.depthMask(true);
+      if (this.preview === "voll") { gl.uniform1i(this.lineUniforms.u_drawMode, 4); gl.drawArrays(gl.LINES, 0, this.modelVertexCount); }
+      else if (this.preview === "durchsichtig") { gl.depthMask(false); gl.uniform1i(this.lineUniforms.u_drawMode, 3); gl.drawArrays(gl.LINES, 0, this.modelVertexCount); gl.depthMask(true); }
     }
-    if (this.nozzlePosition && !drawSolid) { gl.bindBuffer(gl.ARRAY_BUFFER, this.pointBuffer);      // Linien-Ansicht: Punkt statt Modell
+    if (showNozzle && !drawSolid) { gl.bindBuffer(gl.ARRAY_BUFFER, this.pointBuffer);      // Linien-Ansicht: Punkt statt Modell
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([...this.nozzlePosition, 0]), gl.DYNAMIC_DRAW); this.bindLineBuffer(this.pointBuffer);
       gl.disable(gl.DEPTH_TEST); gl.uniform1i(this.lineUniforms.u_drawMode, 2); gl.uniform1f(this.lineUniforms.u_pointSize, 9*pixelRatio); gl.drawArrays(gl.POINTS, 0, 1); }
   }
 }
 let timingMode = "b";   // Bewegungssimulation. Das Zuschlags-Verfahren ("a") gibt es nur noch im Nachrechnen als Vergleich.
-// gewählte Darstellung in der Auswahl unten rechts in der 3D-Ansicht zeigen
-function markDisplayMode(mode) { document.querySelectorAll(".modeSelect").forEach(select => { select.value = mode; }); }
-function setDisplayMode(mode) {
-  localStorage.setItem("ansicht", mode);
-  for (const printerId in views) { const viewer = views[printerId].viewer; viewer.setSolidMode(mode.startsWith("solid") || mode === "real", mode === "solid+", mode === "solidtypes", mode === "real");
-    if (mode === "real") loadRealisticView(viewer);
+// Darstellung der 3D-Ansicht: Art (Linien, Körper, Linientyp, Realistisch), dazu wahlweise die Vorschau des noch nicht
+// gedruckten Teils, durchsichtig oder voll. Gespeichert im Browser. Bis 21.12.2026 war die Vorschau eine eigene Art
+// "Körper + Vorschau" (solid+), und die Linien zeigten den Rest immer blass: beides wird hier übernommen.
+const DISPLAY_MODE_NAMES = { lines: "Linien", solid: "Körper", solidtypes: "Linientyp", real: "Realistisch" };
+function displaySettings() {
+  let mode = localStorage.getItem("ansicht") || "solid", preview = localStorage.getItem("vorschau"), previewKind = localStorage.getItem("vorschau_art");
+  if (mode === "solid+") { mode = "solid"; if (preview == null) preview = "1"; }
+  if (mode === "lines" && preview == null) preview = "1";
+  if (!DISPLAY_MODE_NAMES[mode]) mode = "solid";
+  return { mode, preview: preview === "1", previewKind: previewKind === "voll" ? "voll" : "durchsichtig" };
+}
+function markDisplay() {
+  const display = displaySettings();
+  document.querySelectorAll(".modeSelect .modeName").forEach(label => { label.textContent = DISPLAY_MODE_NAMES[display.mode] + (display.preview ? " + Vorschau" : ""); });
+  document.querySelectorAll(".modeMenu").forEach(menu => {
+    menu.querySelectorAll(".modeItem").forEach(item => item.classList.toggle("on", item.dataset.mode === display.mode));
+    menu.querySelector(".previewToggle input").checked = display.preview;
+    menu.querySelectorAll(".previewKind button").forEach(button => { button.classList.toggle("on", button.dataset.kind === display.previewKind); button.disabled = !display.preview; }); });
+}
+function setDisplay(change) {
+  const display = Object.assign(displaySettings(), change);
+  localStorage.setItem("ansicht", display.mode); localStorage.setItem("vorschau", display.preview ? "1" : "0"); localStorage.setItem("vorschau_art", display.previewKind);
+  for (const printerId in views) { const viewer = views[printerId].viewer;
+    viewer.setSolidMode(display.mode !== "lines", display.preview ? display.previewKind : null, display.mode === "solidtypes", display.mode === "real");
+    if (display.mode === "real") loadRealisticView(viewer);
     const printerElement = document.getElementById("p-" + printerId), note = printerElement && printerElement.querySelector(".v3note");
     if (note && viewer.isSolid && viewer.solidNote) note.textContent = viewer.solidNote; }
-  markDisplayMode(mode);
+  markDisplay();
 }
 // Ansicht "Realistisch": three.js und realistisch.js werden erst geholt, wenn jemand die Ansicht wählt
 let realisticModule = null;
