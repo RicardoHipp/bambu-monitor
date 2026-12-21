@@ -7,6 +7,24 @@ Repository schon enthalten ist, aber noch in keiner Version zum Herunterladen.
 
 ### Neu
 
+- **3D-Ansicht ohne USB-Stick:** Die Druckdatei kommt jetzt aus dem internen Speicher des Druckers, über denselben
+  Dateidienst wie die Zeitraffer. Ein Speichermedium und die Einstellung „Gesendete Dateien auf externem Speicher“
+  sind dafür nicht mehr nötig. Geht der Dateidienst nicht (ältere Modelle), holt das Programm die Datei wie bisher
+  per FTP vom Stick. Geprüft am H3C ohne Stick: Die Datei liegt 22 s nach Auftragsbeginn im internen Speicher.
+- **Ansicht „Realistisch“:** fünfte Darstellung der 3D-Ansicht, neben Linien, Körper, Körper + Vorschau und
+  Linientyp. Dieselben Bahnen wie im Körper, aber mit Material (Glanz und Rauheit), Licht aus der Umgebung, weichem
+  Schatten, sichtbaren Rillen zwischen den Schichten, einer Druckplatte mit Oberfläche und einer Düse aus Metall.
+  Gezeichnet wird mit three.js (MIT-Lizenz, liegt bei, es wird nichts aus dem Netz geladen); die Bibliothek wird erst
+  geholt, wenn jemand die Ansicht wählt. Die bisherigen Ansichten sind unverändert. Braucht mehr Rechenleistung.
+- **Dauer der Vorbereitung wird je Drucker gelernt:** Bisher kam „Vorbereitung noch …“ allein aus der Angabe des
+  Slicers, immer etwa 6 bis 7 Minuten, egal was der Drucker vorhatte. Jetzt merkt sich der Server je Drucker, wie
+  lange jeder Schritt der Vorbereitung dauert (Bett vorheizen, Düse reinigen, Bett-Nivellierung, Düsenversatz
+  kalibrieren …), und zählt die Schritte zusammen, die der Drucker zu Beginn ankündigt. Fest eingetragen ist nichts:
+  Ein Drucker ohne Düsenmagazin kündigt den Düsenversatz nie an, also kommt er nicht vor. Hängt ein Schritt von der
+  Zahl der Düsen ab, die der Druck benutzt, wird er je Düse gerechnet; die Zahl steht in der Druckdatei. Gemessen:
+  Düsenversatz mit einer Düse 10 s, mit fünf Düsen 9 min. Solange für einen angekündigten Schritt noch keine Messung
+  vorliegt, bleibt die Angabe des Slicers, und die Anzeige sagt das dazu. Beim ersten Start liest der Server die
+  Vorbereitungen der schon aufgezeichneten Drucke nach.
 - **Bewegungsrechnung mit einer Regel für Ecken und Kurven:** Tempo und Beschleunigung jeder Bewegung stehen in der
   Druckdatei; neu ist, wie die Rechnung von einer Bewegung in die nächste fährt. Bisher zählte nur der Knick
   zwischen zwei Stücken. Jetzt gilt zusätzlich: In einer Kurve ist das Tempo durch Radius und Beschleunigung der
@@ -85,6 +103,10 @@ Repository schon enthalten ist, aber noch in keiner Version zum Herunterladen.
 
 ### Behoben
 
+- **Animation pendelte bei jedem Schichtwechsel:** Der Drucker meldet den Schichtwechsel, bevor die Düse dort
+  ankommt. Die Uhr bekam trotzdem den Schichtbeginn als Sollwert, hielt sich für zurück, holte auf und ließ sich
+  wieder fallen. Bei kurzen Schichten war das als ständiges Auf und Ab zu sehen. Am Schichtwechsel lag die Uhr im
+  Mittel 0,3 bis 0,7 s daneben, jetzt 0,0 s; Züge über 1 s in vier nachgespielten Drucken 39 statt vorher 92.
 - **Tempoklassen an der Grenze:** Bahnen mit genau 30 oder 120 mm/s fielen je nach Rundung zufällig in die langsamere
   oder die schnellere Klasse. Sie gehören jetzt immer zur langsameren.
 - **Druckdateien mit ständig wechselndem Tempo:** Zeilen, die nur das Tempo setzen, zählten als Leerfahrt und

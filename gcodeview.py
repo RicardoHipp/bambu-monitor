@@ -215,7 +215,16 @@ def _ftp_open(ip, code, tls12=False):
 def remote_stamp(ip, code, job_name):
     """Kennzeichen der Druckdatei auf dem Drucker (Name, Größe, Änderungszeit), ohne sie zu laden; None, wenn nicht
     feststellbar. Damit erkennt der Server, wenn der Drucker die Datei nach dem Laden noch ersetzt: Ein neuer Auftrag
-    mit demselben Namen überschreibt die alte Datei erst während der Vorbereitung."""
+    mit demselben Namen überschreibt die alte Datei erst während der Vorbereitung.
+    Zuerst über den Dateidienst (dieselbe Datei, die fetch_gcode holt), sonst per FTP."""
+    try:
+        import dateidienst
+        with dateidienst.FileService(ip, code, timeout=15) as service:
+            newest = _newest_on_file_service(service, job_name)
+        if newest:
+            return (newest["path"], newest.get("size"), str(newest.get("time") or ""))
+    except Exception:
+        pass
     ftp = None
     try:
         try:
@@ -243,12 +252,47 @@ def remote_stamp(ip, code, job_name):
             pass
 
 
+def _newest_on_file_service(service, job_name, gcode_file=""):
+    """Juengste Datei im internen oder externen Speicher, die so heisst wie der Auftrag: {"path", "size", "time"} oder None."""
+    wanted = {path.rsplit("/", 1)[-1].lower() for path in _file_candidates(job_name, gcode_file)}
+    found = [entry for storage in ("emmc", None) for entry in service.list_files("model", storage)
+             if str(entry.get("path", "")).rsplit("/", 1)[-1].lower() in wanted]
+    return max(found, key=lambda entry: entry.get("time") or 0) if found else None
+
+
+def _fetch_from_file_service(ip, code, job_name, gcode_file, progress=None):
+    """Druckdatei ueber den Dateidienst des Druckers holen (Port 6000, siehe dateidienst.py) -> Bytes oder None.
+    Der Dateidienst erreicht auch den internen Speicher. Dort legt der Drucker jede Druckdatei ab, ob ein USB-Stick
+    steckt oder nicht (H3C, 21.12.2026: 22 s nach Auftragsbeginn vorhanden, ohne Stick, waehrend der Vorbereitung
+    holbar). Wo die Datei liegt, meldet der Drucker nicht; deshalb werden interner und externer Speicher aufgelistet
+    und die juengste Datei genommen, die so heisst wie der Auftrag. Die juengste, weil der Drucker eine aeltere Datei
+    gleichen Namens ueberschreibt und auf dem Stick noch ein frueherer Stand liegen kann.
+    Jeder Fehler ergibt None: Dann geht es wie bisher per FTP weiter (aeltere Modelle haben den Dienst nicht)."""
+    try:
+        import dateidienst
+        with dateidienst.FileService(ip, code, timeout=60) as service:
+            newest = _newest_on_file_service(service, job_name, gcode_file)
+            if not newest:
+                return None
+            buffer = io.BytesIO()
+
+            class Target:                        # reicht die geschriebenen Stuecke weiter und meldet den Fortschritt
+                def write(self, piece):
+                    buffer.write(piece)
+                    if progress: progress(buffer.tell(), newest.get("size") or None)
+            service.download(newest["path"], Target())
+            return buffer.getvalue()
+    except Exception:
+        return None
+
+
 def fetch_gcode(ip, code, job_name, gcode_file, progress=None):
     """Druckdatei vom Drucker laden und den G-Code der gedruckten Platte zurueckgeben (Text).
     Wirft RuntimeError mit einer verstaendlichen Meldung.
-    progress: wird waehrend des Holens mit (Bytes bisher, Bytes gesamt oder None) aufgerufen."""
-    data, last_error = None, None
-    for tls12 in (False, True):                  # zweiter Durchgang nur, wenn der erste an der Verbindung scheitert
+    progress: wird waehrend des Holens mit (Bytes bisher, Bytes gesamt oder None) aufgerufen.
+    Zuerst ueber den Dateidienst (auch interner Speicher, kein USB-Stick noetig), sonst wie bisher per FTP vom Stick."""
+    data, last_error = _fetch_from_file_service(ip, code, job_name, gcode_file, progress), None
+    for tls12 in (False, True) if data is None else ():                  # zweiter Durchgang nur, wenn der erste an der Verbindung scheitert
         ftp = None
         try:
             ftp = _ftp_open(ip, code, tls12)
@@ -281,8 +325,7 @@ def fetch_gcode(ip, code, job_name, gcode_file, progress=None):
     if last_error is not None:
         raise RuntimeError(f"Dateiabruf vom Drucker fehlgeschlagen ({type(last_error).__name__})") from None
     if data is None:
-        raise RuntimeError("Druckdatei nicht auf dem Drucker gefunden (USB-Stick eingesteckt und "
-                           "„Gesendete Dateien auf externem Speicher“ aktiv?)")
+        raise RuntimeError("Druckdatei nicht auf dem Drucker gefunden (weder im internen Speicher noch auf dem USB-Stick)")
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile:

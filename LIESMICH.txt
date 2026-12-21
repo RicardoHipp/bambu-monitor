@@ -35,15 +35,16 @@ Die Einrichtung lässt sich jederzeit oben rechts über "Einrichtung" wieder öf
 Was der Drucker braucht
 -----------------------
 - Er muss im selben Netz sein wie dieser Rechner. Mit der Bambu-Cloud bleibt er ganz normal verbunden.
-- Für die 3D-Ansicht: ein Speichermedium im Drucker (USB-Stick oder SD-Karte, je nach Modell) und am Drucker die
+- Für die 3D-Ansicht: nichts weiter bei Druckern mit Dateidienst (geprüft am H3C). Das Programm holt die Druckdatei
+  aus dem internen Speicher des Druckers, auch ohne eingesteckten Stick. Bietet ein Drucker das nicht an (P1 und A1
+  sind nicht geprüft), braucht es ein Speichermedium im Drucker (USB-Stick oder SD-Karte) und am Drucker die
   Einstellung, gesendete Druckdateien darauf zu speichern. Ohne das gibt es Status und Kamera, aber keine 3D-Ansicht.
 - Für das Kamerabild bei Modellen mit Videokamera (X1, H2, H3): am Drucker "LAN Only Liveview" einschalten.
 - Die Kamera zeigt ihr Bild immer nur einem Zuschauer. Schaut gerade Bambu Studio oder die Handy-App zu, bleibt das
   Bild im Programm schwarz.
-- Für die Zeitraffer (Knopf "Zeitraffer" oben beim Drucker): Der Drucker muss sie auf dem Speichermedium ablegen,
-  nicht im internen Speicher; an die internen kommt das Programm nicht heran. Am H3C stellt man das in Bambu Studio
-  um: im Fenster "Druckauftrag senden" über das Symbol neben "Zeitraffer" (nur sichtbar, wenn ein Stick steckt).
-  Bambu Studio merkt sich die Wahl für die folgenden Drucke.
+- Für die Zeitraffer (Knopf "Zeitraffer" oben beim Drucker): Bei Druckern mit Dateidienst (geprüft am H3C) zeigt das
+  Programm die Videos aus dem internen Speicher und vom Speichermedium, in zwei Reitern "Intern" und "Extern". Es ist
+  dann egal, wo der Drucker sie ablegt. Ohne Dateidienst sind nur die Videos auf dem Speichermedium erreichbar.
 
 
 Bedienung

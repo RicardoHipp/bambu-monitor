@@ -214,7 +214,7 @@ def details(clock, now):
     mark = report.get("mark")
     return {"running": running, "hold": report.get("hold"), "pending": round(pending, 2), "held_back": round(clock.get("held_back", 0.0), 2),
             "rate": round(clock["rate"], 3), "settle_s": round(settle, 1),
-            "source": {"kind": "mark", "age_s": mark["age_s"]} if mark else {"kind": "layer", "age_s": report.get("elapsed") or 0.0},
+            "source": {"kind": "mark", "age_s": mark["age_s"]} if mark else {"kind": "layer", "age_s": max(0.0, report.get("elapsed") or 0.0)},
             "last_mark": None if not last_mark else {"layer": last_mark["layer"], "fraction": last_mark["fraction"], "deviation": round(last_mark["deviation"], 2),
                                                      "age_s": round(now - last_mark["t"], 1), "settled_after": None if last_mark["settled_after"] is None else round(last_mark["settled_after"], 1)},
             "stats": {"marks": stats["marks"], "mean": round(stats["sum"] / stats["marks"], 2) if stats["marks"] else None, "largest": round(stats["largest"], 2), "resets": stats["resets"]},

@@ -2,7 +2,8 @@
 
   Druckerdaten : MQTT  (Port 8883)  direkt vom Drucker
   Kamera       : RTSPS (Port 322)   direkt vom Drucker, nur auf Anfrage (ffmpeg -> MJPEG)
-  3D-Ansicht   : FTPS  (Port 990)   Druckdatei vom USB-Stick des Druckers, G-Code in Schichten zerlegt
+  3D-Ansicht   : Dateidienst (Port 6000) Druckdatei aus dem internen Speicher des Druckers, sonst FTPS (Port 990) vom
+                 USB-Stick; G-Code in Schichten zerlegt
   IP-Adresse   : der Drucker meldet sich selbst im Heimnetz (UDP 2021)
   Zugangscode  : wahlweise per Bambu-Anmeldung (E-Mail + Code) aus dem Konto geholt
                  oder von Hand eingetragen
@@ -26,6 +27,7 @@ import details
 import gcodeview
 import optimieren
 import uhr
+import vorbereitung
 import zeitraffer
 
 # Programmdateien (web/) und Daten liegen getrennt, damit das Programm auch als verpackte Windows-App laeuft:
@@ -73,6 +75,7 @@ clients = {}      # serial -> (mqtt-Client, ip, code)
 active_camera_streams = {}   # serial -> Anzahl laufender Kamera-Streams
 cloud = {"status": "nicht angemeldet"}
 learn = {"contexts": {}, "lead": {}, "dirty": False}   # Bedingungen (Drucker|Material|Duese|Profil|Tempo) -> gemessene Schichten
+STATIC_FILES = ("/realistisch.js", "/three.module.min.js")      # was der Server ausser der Seite selbst aus web/ ausliefert
 MAX_OBS = 6000           # Messungen (Abschnitte) je Druckbedingung
 
 
@@ -385,6 +388,7 @@ def learn_load():
         stored = None
     stored = stored or {}
     learn["contexts"] = stored.get("contexts") or {}
+    learn["preparation"] = stored.get("preparation") or {}       # je Drucker: Dauer der Schritte der Vorbereitung (siehe vorbereitung.py)
     learn["changes"] = stored.get("changes") or {"seconds": 0.0, "count": 0}      # gemessene Unterbrechungen je Filamentwechsel (siehe track_times)
     learn["lead"] = {serial: entry for serial, entry in (stored.get("lead") or {}).items()
                      if isinstance(entry, dict) and len(entry.get("sums") or []) == len(gcodeview.LEAD_CANDIDATES_MM)}
@@ -407,7 +411,8 @@ def learn_saver():
         with lock:
             if not learn["dirty"]:
                 continue
-            serialized = json.dumps({"version": LEARN_VERSION, "types": gcodeview.TIME_NAMES, "contexts": learn["contexts"], "changes": learn.get("changes"), "lead": learn.get("lead")})
+            serialized = json.dumps({"version": LEARN_VERSION, "types": gcodeview.TIME_NAMES, "contexts": learn["contexts"], "changes": learn.get("changes"), "lead": learn.get("lead"),
+                                     "preparation": learn.get("preparation")})
             learn["dirty"] = False
         temp_path = LEARN_FILE + ".tmp"
         with open(temp_path, "w", encoding="utf-8") as file:
@@ -920,7 +925,11 @@ def layer_estimate(serial, printer):
 def clock_report(serial, printer):
     """Was der Drucker zuletzt gemeldet hat, in der Form, die die Uhr braucht."""
     print_state = printer["print"]
-    elapsed = max(0.0, time.time() - printer["layer_start"] - held(printer) - layer_start_lead(serial, printer)) if printer.get("layer_start") else None
+    # Nicht bei null abschneiden: Der Drucker meldet den Schichtwechsel, waehrend die Duese noch den Vorlauf der vorigen
+    # Schicht faehrt. In dieser Zeit ist der Wert negativ, der Sollwert der Uhr liegt dann richtig im Ende der vorigen
+    # Schicht. Abgeschnitten bekam die Uhr bei jedem Schichtwechsel einen um den Vorlauf zu weit vorn liegenden Sollwert,
+    # hielt sich fuer zurueck, holte auf und liess sich wieder fallen (21.12.2026: im Mittel -0,7 s je Schichtwechsel).
+    elapsed = time.time() - printer["layer_start"] - held(printer) - layer_start_lead(serial, printer) if printer.get("layer_start") else None
     return {"state": print_state.get("gcode_state"), "layer": print_state.get("layer_num") or 0, "elapsed": elapsed, "speed": 100 * time_scale(printer),
             "hold": printer.get("hold_cause") if printer.get("hold_since") else None, "mark": public_mark(serial, printer)}
 
@@ -1168,6 +1177,62 @@ def duration_text(seconds):
     return f"{seconds // 3600}:{seconds % 3600 // 60:02d}:{seconds % 60:02d} h" if seconds >= 3600 else f"{seconds // 60}:{seconds % 60:02d} min"
 
 
+def preparation_from_archive():
+    """Einmalig, solange noch nichts gelernt ist: die Schritte der Vorbereitung aus den aufgezeichneten Drucken lesen,
+    damit die Schaetzung nicht bei null beginnt. Laeuft in einem eigenen Thread, weil es die Aufzeichnungen ganz liest."""
+    with lock:
+        if learn.get("preparation"):
+            return
+    collected, count = {}, 0
+    try:
+        folders = sorted(os.listdir(ARCHIVE_DIR))
+    except OSError:
+        return
+    for folder in folders:
+        folder_path = os.path.join(ARCHIVE_DIR, folder)
+        try:
+            with open(os.path.join(folder_path, "meta.json"), encoding="utf-8") as file:
+                serial = json.load(file).get("printer")
+            steps = vorbereitung.from_recording(os.path.join(folder_path, "messages.jsonl.gz"))
+            if not serial or not steps:
+                continue
+            with gzip.open(os.path.join(folder_path, "plate.gcode.gz"), "rt", encoding="utf-8", errors="replace") as file:
+                nozzle_count = vorbereitung.nozzle_count(file.read(60000))
+        except Exception:               # unvollstaendiger Ordner, kaputte Aufzeichnung: ueberspringen
+            continue
+        vorbereitung.add(collected.setdefault(serial, {}), steps, nozzle_count); count += 1
+        time.sleep(0.05)                # den Meldungen der Drucker nicht die Rechenzeit nehmen
+    with lock:
+        if collected and not learn.get("preparation"):
+            learn["preparation"], learn["dirty"] = collected, True
+    log.info("Vorbereitung: Schritte aus %d aufgezeichneten Drucken gelernt", count)
+
+
+def preparation_learned(serial, printer, now):
+    """Rest der Vorbereitung in Sekunden aus den gelernten Dauern der Schritte, die der Drucker angekuendigt hat, und die
+    Schritte, fuer die es noch keine Messung gibt. (None, []) wenn der Drucker keine Schritte nennt. Aufruf unter lock."""
+    stages = printer["print"].get("stg")
+    if not isinstance(stages, list) or not stages:
+        return None, []
+    tracker, stage = printer.get("preparation"), details._i(printer["print"].get("stg_cur"))
+    in_stage = max(0.0, now - tracker.since) if tracker and tracker.stage == stage else 0.0
+    nozzle_count = (printer.get("gmodel") or {}).get("nozzle_count") if printer.get("model_key") == job_key(printer["print"]) else None
+    return vorbereitung.remaining((learn.get("preparation") or {}).get(serial) or {}, [details._i(entry) for entry in stages], stage, in_stage, nozzle_count)
+
+
+def track_preparation(serial, printer, now, state, layer_number):
+    """Schreibt mit, wie lange die Schritte der Vorbereitung dauern, und lernt sie am Ende je Drucker. Aufruf aus track_times."""
+    tracker = printer.get("preparation")
+    if not tracker:
+        return
+    stage = details._i(printer["print"].get("stg_cur"))
+    steps = tracker.feed(now, stage, state, layer_number >= 1 and state == "RUNNING" and stage in (0, None))
+    if steps:
+        nozzle_count = (printer.get("gmodel") or {}).get("nozzle_count") if printer.get("model_key") == job_key(printer["print"]) else None
+        vorbereitung.add(learn.setdefault("preparation", {}).setdefault(serial, {}), steps, nozzle_count); learn["dirty"] = True
+        log.info("Vorbereitung gemessen: %s in %d Schritten, %s Düsen", duration_text(sum(seconds for _, seconds in steps)), len(steps), nozzle_count or "unbekannt viele")
+
+
 def track_times(serial, printer):
     """Haelt Beginn, Vorhersage und Ende des Drucks fest (siehe oben). Aufruf unter lock bei jeder Meldung, nach track_layer."""
     print_state, now = printer["print"], time.time()
@@ -1180,6 +1245,7 @@ def track_times(serial, printer):
         # neuer Druck. Der Beginn ist nur genau bekannt, wenn der Server den Drucker vorher nicht drucken sah.
         times = printer["times"] = {"key": key, "job": print_state.get("subtask_name"), "job_started": now if was_active is False else None,
                                     "printing_started": None, "exact": False, "hold_s": 0.0, "finished": None, "last_layer": layer_number}
+        printer["preparation"] = vorbereitung.Tracker(now, was_active is False) if layer_number < 1 else None
         if was_active is False:
             log.info("Druck „%s“ beginnt", times["job"])
     if not is_active and state and not times and printer.get("archive") and printer.get("model_key") == key and printer.get("_times_looked_up") != key:
@@ -1195,6 +1261,7 @@ def track_times(serial, printer):
             pass
     if not times or times["key"] != key:
         return
+    track_preparation(serial, printer, now, state, layer_number)
     if is_active and not times.get("restored") and printer.get("archive") and printer.get("model_key") == key:
         # Nach einem Neustart des Servers mitten im Druck: Beginn und Vorhersage aus dem Archivordner zuruckholen
         times["restored"] = True
@@ -1267,9 +1334,16 @@ def public_times(serial, printer):
         remaining = own_print_seconds(serial, printer, layer_number, elapsed, with_level=layer_number >= 1)
         if remaining:
             result["own_remaining_s"] = round(remaining[0]); result["own_remaining_is_whole_print"] = layer_number < 1
-            # Solange der Drucker vorbereitet: Restzeit = Rest der Vorbereitung laut Drucker + eigene Druckzeit. Der Drucker
+            # Solange der Drucker vorbereitet: Restzeit = Rest der Vorbereitung + eigene Druckzeit.
+            if layer_number < 1:
+                learned_seconds, unknown_stages = preparation_learned(serial, printer, now)
+                if learned_seconds is not None and not unknown_stages:
+                    result["preparation_remaining_s"] = round(learned_seconds); result["preparation_learned"] = True
+                    return result
+                result["preparation_unknown"] = len(unknown_stages)
+            # Ohne Messung fuer alle angekuendigten Schritte bleibt die Angabe des Slicers. Der Drucker
             # zaehlt von der Gesamtzeit des Slicers herunter (Vorbereitung + Druckzeit); zieht man dessen Druckzeit ab,
-            # bleibt der Rest der Vorbereitung. Eine eigene Rechnung fuer die Vorbereitung gibt es nicht.
+            # bleibt der Rest der Vorbereitung.
             slicer_seconds, printer_remaining_min = (printer.get("gmodel") or {}).get("slicer_time_s"), printer["print"].get("mc_remaining_time")
             if layer_number < 1 and slicer_seconds and printer_remaining_min is not None:
                 # Rest laut Drucker. Der zaehlt waehrend der Vorbereitung aber fast nicht herunter: Seine Restzeit bleibt
@@ -1452,7 +1526,7 @@ def model_loop():
                     printer = printers[serial]
                     printer.update(gmodel={"json_gz": compressed_model, "layers": len(model["layers"]), "conditions": model["conditions"],
                                      "changes": filament_changes_per_layer(model), "slicer_time_s": model.get("slicer_time_s"), "slicer_total_s": model.get("slicer_total_s"),
-                                     "corner": model.get("corner"),
+                                     "corner": model.get("corner"), "nozzle_count": vorbereitung.nozzle_count(gcode_text[:60000]),
                                      "meta": [{field: layer[field] for field in META_FIELDS if field in layer} for layer in model["layers"]]},
                              model_key=key, model_status="bereit", model_progress=None, clock=None, clock_durations=None, last_layer=None, history=[], archive=archive_dir, bundle=None,
                              lvl=None,          # neuer Druck: Niveau beginnt wieder bei 1
@@ -1859,6 +1933,11 @@ class Handler(BaseHTTPRequestHandler):
                 body = file.read()
             self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+        elif path in STATIC_FILES:       # Ansicht "Realistisch": wird von der Seite erst bei Bedarf geholt
+            with open(os.path.join(BASE, "web", path[1:]), "rb") as file:
+                body = file.read()
+            self.send_response(200); self.send_header("Content-Type", "text/javascript; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
         elif path == "/api/state":
             self.send_json(public_state())
         elif path.startswith("/api/details/") or path.startswith("/api/raw/"):
@@ -2191,6 +2270,7 @@ def start(block=True):
     load_formel()
     learn_load()
     threading.Thread(target=learn_saver, daemon=True).start()
+    threading.Thread(target=preparation_from_archive, daemon=True).start()
     with lock:
         serials = list(printers)
     for serial in serials:

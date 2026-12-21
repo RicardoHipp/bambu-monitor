@@ -207,6 +207,9 @@
   @keyframes v3load { from { background-position:100% 0; } to { background-position:-66% 0; } }
   /* Die 3D-Ansicht hat dasselbe Seitenverhältnis wie das Kamerabild (--camAr, vom ersten Kamerabild gesetzt; sonst
      1280:822 wie beim H3C). So ändert sich beim Tauschen von groß und klein nichts an der Höhe. */
+  /* Ansicht "Realistisch": eigene Zeichenfläche genau über der bisherigen; die Maus bedient weiter die Fläche darunter */
+  .v3 canvas.realCanvas { position:absolute; aspect-ratio:auto; pointer-events:none; background:transparent; }
+  .v3 canvas.realCanvas[hidden] { display:none; }
   .v3 canvas { display:block; width:100%; height:auto; aspect-ratio:var(--camAr, 1.557); background:#000; border-radius:var(--rk); touch-action:none; cursor:grab; user-select:none; -webkit-user-select:none; overscroll-behavior:contain; }
   /* Bild im Bild: Kamerabild klein unten links in der 3D-Ansicht; mit .swapped ist es groß und die 3D-Ansicht klein.
      Das kleine Bild liegt in beiden Fällen an derselben Stelle, der Tausch-Knopf sitzt in seiner linken unteren Ecke. */
@@ -396,8 +399,9 @@
       <h3>Damit alles angezeigt wird, braucht der Drucker drei Dinge</h3>
       <ol class="needs">
         <li><i>1</i><b>Im selben Netz</b>wie dieser Rechner. Der Drucker bleibt dabei ganz normal mit der Bambu-Cloud verbunden.</li>
-        <li><i>2</i><b>Für die 3D-Ansicht</b>ein Speichermedium im Drucker (USB-Stick oder SD-Karte, je nach Modell) und am Drucker
-          die Einstellung, gesendete Druckdateien darauf zu speichern. Ohne sie gibt es Status und Kamera, aber keine 3D-Ansicht.</li>
+        <li><i>2</i><b>Für die 3D-Ansicht</b>nichts weiter: Das Programm holt die Druckdatei aus dem internen Speicher des Druckers
+          (geprüft am H3C). Bei Modellen, die das nicht anbieten (P1, A1 nicht geprüft), braucht es ein Speichermedium im Drucker
+          (USB-Stick oder SD-Karte) und am Drucker die Einstellung, gesendete Druckdateien darauf zu speichern.</li>
         <li><i>3</i><b>Für das Kamerabild</b>bei Modellen mit Videokamera (X1, H2, H3): am Drucker „LAN Only Liveview“ einschalten.
           Die Kamera zeigt ihr Bild immer nur einem Zuschauer; schaut gerade Bambu Studio oder die App zu, bleibt es hier schwarz.</li>
       </ol>
@@ -436,7 +440,7 @@ function remainingTimeHtml(printer) {
   if (!times.own_remaining_is_whole_print) return lines(ownRemaining, "Eigene Rechnung: Schichtzeiten mit den gelernten Faktoren und dem Tempo dieses Drucks", printerRemaining);
   if (times.preparation_remaining_s == null) return lines(printerRemaining, "Angabe des Druckers (für die Vorbereitung gibt es keine eigene Rechnung)", "–");
   return lines(formatRemainingTime(Math.round((times.preparation_remaining_s + times.own_remaining_s) / 60)),
-    `Rest der Vorbereitung laut Drucker (${formatRemainingTime(Math.round(times.preparation_remaining_s / 60))}) plus eigene Rechnung der Druckzeit (${ownRemaining})`, printerRemaining);
+    `Rest der Vorbereitung ${times.preparation_learned ? "aus den gelernten Schritten" : "laut Slicer"} (${formatRemainingTime(Math.round(times.preparation_remaining_s / 60))}) plus eigene Rechnung der Druckzeit (${ownRemaining})`, printerRemaining);
 }
 // Laufende Uhr: Der Server liefert die vergangene Zeit nur alle zwei Sekunden (so oft wird der Stand abgerufen). Damit
 // die Anzeige jede Sekunde weiterzählt, merkt sich die Seite je Uhr den Startzeitpunkt und rechnet selbst. Der gemerkte
@@ -463,8 +467,12 @@ function elapsedTimeHtml(printer) {
 // genau), danach die gemessene Dauer
 function preparationHtml(printer) {
   const times = printer.times || {};
-  if (!times.finished && times.own_remaining_is_whole_print && times.preparation_remaining_s != null)
-    return `<span title="Vorbereitung laut Slicer minus die seit Auftragsbeginn vergangene Zeit. Dauert sie länger als vom Slicer angesetzt, bleibt die Anzeige bei „unter 1 min“ stehen.">Vorbereitung noch <b>${times.preparation_remaining_s < 60 ? "unter 1 min" : formatRemainingTime(Math.round(times.preparation_remaining_s / 60))}</b></span>`;
+  if (!times.finished && times.own_remaining_is_whole_print && times.preparation_remaining_s != null) {
+    const explanation = times.preparation_learned
+      ? "Summe der Schritte, die der Drucker angekündigt hat, jeder mit seiner bisher an diesem Drucker gemessenen Dauer. Schritte wie das Kalibrieren des Düsenversatzes zählen nach der Zahl der Düsen, die der Druck benutzt."
+      : "Vorbereitung laut Slicer minus die seit Auftragsbeginn vergangene Zeit" + (times.preparation_unknown ? `, weil für ${times.preparation_unknown} der angekündigten Schritte an diesem Drucker noch keine Messung vorliegt.` : ".") + " Dauert sie länger als vom Slicer angesetzt, bleibt die Anzeige bei „unter 1 min“ stehen.";
+    return `<span title="${explanation}">Vorbereitung noch <b>${times.preparation_remaining_s < 60 ? "unter 1 min" : formatRemainingTime(Math.round(times.preparation_remaining_s / 60))}</b>${times.preparation_learned ? "" : " (laut Slicer)"}</span>`;
+  }
   if (times.preparation_s != null) return `<span title="Gemessene Dauer vom Beginn des Auftrags bis zur ersten Schicht">Vorbereitung <b>${formatClockWithUnit(times.preparation_s)}</b></span>`;
   return `<span>Vorbereitung <b>–</b></span>`;
 }
@@ -679,7 +687,8 @@ function render(appState) {
               <option value="lines" title="Bahnen als Linien">Linien</option>
               <option value="solid" title="Bahnen als Körper mit Licht und Schatten">Körper</option>
               <option value="solid+" title="Körper, dazu die kommenden Schichten blass">Körper + Vorschau</option>
-              <option value="solidtypes" title="Körper, eingefärbt nach Linientyp wie in Bambu Studio">Linientyp</option></select><div class="pip" hidden><button class="camX" hidden title="Kamera ausschalten" aria-label="Kamera ausschalten">×</button></div>
+              <option value="solidtypes" title="Körper, eingefärbt nach Linientyp wie in Bambu Studio">Linientyp</option>
+              <option value="real" title="Wie der Körper, mit Material, Glanz, weichem Schatten und sichtbaren Schichtrillen (braucht mehr Rechenleistung)">Realistisch</option></select><div class="pip" hidden><button class="camX" hidden title="Kamera ausschalten" aria-label="Kamera ausschalten">×</button></div>
             <button class="swap" hidden title="Kamerabild und 3D-Ansicht tauschen" aria-label="Kamerabild und 3D-Ansicht tauschen">⇄</button></div></div>
         <div class="cam"></div>
         </section><div class="airbox"></div></div>
@@ -714,7 +723,7 @@ function render(appState) {
         cameraViewButton.classList.add("saved"); setTimeout(() => cameraViewButton.classList.remove("saved"), 1200); };
       printerElement.querySelector(".homeView").onclick = () => { const viewState = views[printer.id]; if (viewState) viewState.viewer.canvas.dispatchEvent(new MouseEvent("dblclick")); };
       printerElement.querySelector(".modeSelect").onchange = event => setDisplayMode(event.target.value);
-      printersRoot.appendChild(printerElement); markDisplayMode(["solid", "solid+", "solidtypes"].includes(localStorage.getItem("ansicht")) ? localStorage.getItem("ansicht") : localStorage.getItem("ansicht") === "lines" ? "lines" : "solid");
+      printersRoot.appendChild(printerElement); markDisplayMode(["solid", "solid+", "solidtypes", "real"].includes(localStorage.getItem("ansicht")) ? localStorage.getItem("ansicht") : localStorage.getItem("ansicht") === "lines" ? "lines" : "solid");
     }
     const stateClass = printer.state === "RUNNING" ? "run" : (printer.state === "FAILED" || printer.state === "PAUSE") ? "warn" : "";
     printerElement.querySelector(".info").innerHTML = infoHtml(printer, stateClass);
@@ -848,7 +857,7 @@ class Viewer {
     this.lineKindPalette = new Float32Array(PALETTE_SIZE*3);       // Farben der Linientypen, gleiche Aufhellung wie bei den Filamentfarben
     LINE_KINDS.forEach((kind, number) => { for (let channel = 0; channel < 3; channel++) this.lineKindPalette[number*3+channel] = parseInt(kind.colour.substr(1+2*channel, 2), 16)/255; });
     this.modelBuffer = gl.createBuffer(); this.gridBuffer = gl.createBuffer(); this.pointBuffer = gl.createBuffer();
-    const savedDisplayMode = localStorage.getItem("ansicht") || "solid"; this.isSolid = savedDisplayMode.startsWith("solid"); this.showGhost = savedDisplayMode === "solid+"; this.colourByLineKind = savedDisplayMode === "solidtypes"; this.initSolidRendering();
+    const savedDisplayMode = localStorage.getItem("ansicht") || "solid"; this.isSolid = savedDisplayMode.startsWith("solid") || savedDisplayMode === "real"; this.isRealistic = this.keepSolidArrays = savedDisplayMode === "real"; this.showGhost = savedDisplayMode === "solid+"; this.colourByLineKind = savedDisplayMode === "solidtypes"; this.initSolidRendering();
     this.azimuth = -0.95; this.elevation = 0.5; this.zoom = 1; this.fieldOfView = 0.6; this.completedLayers = 0; this.estimatedProgress = 0; this.nozzlePosition = null;
     let dragState = null;
     // Maus: ziehen = drehen, Umschalt+ziehen oder rechte/mittlere Taste = verschieben, Rad = zoomen (auf den Mauszeiger zu),
@@ -1140,7 +1149,7 @@ class Viewer {
   updateSolidGeometry() {
     const gl = this.gl, model = this.model; if (!this.canDrawSolid || !model) return;
     let segmentCount = 0, pointCount = 0; for (const layer of model.layers) for (const path of layer.paths) { segmentCount += path.length/8 - 1; pointCount += path.length/8; }
-    if (segmentCount > 450000) { this.solidIndexCount = 0; this.solidNote = "Dieser Druck hat zu viele Bahnen für die Körper-Ansicht."; return; }
+    if (segmentCount > 450000) { this.solidIndexCount = 0; this.solidArrays = this.solidCornerProgress = null; this.solidNote = "Dieser Druck hat zu viele Bahnen für die Körper-Ansicht."; return; }
     this.solidNote = "";
     if (this.solidBuiltForModel !== model) {
       const nozzleDiameter = parseFloat(model.conditions && model.conditions.nozzle) || 0.4;
@@ -1239,6 +1248,8 @@ class Viewer {
       const [groundMinX, groundMinY, groundMaxX, groundMaxY] = this.groundRect, groundZ = -0.03;
       gl.bindBuffer(gl.ARRAY_BUFFER, this.groundBuffer);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([groundMinX,groundMinY,groundZ,0,0,1, groundMaxX,groundMinY,groundZ,0,0,1, groundMaxX,groundMaxY,groundZ,0,0,1, groundMinX,groundMinY,groundZ,0,0,1, groundMaxX,groundMaxY,groundZ,0,0,1, groundMinX,groundMaxY,groundZ,0,0,1]), gl.STATIC_DRAW);
+      // Ansicht "Realistisch" (realistisch.js) zeichnet aus denselben Feldern; nur dann bleiben sie im Speicher
+      this.solidArrays = this.keepSolidArrays ? { geometry, indices, cornerFilaments } : null;
       this.solidBuiltForModel = model; this.solidIndexCount = indexCount; this.sectionPointRefs = pointRefs; this.pointCount = pointCount; this.updateLineKindLegend();      // erst hier: die Legende zeigt sich nur, wenn es einen Körper gibt
     }
     // Fortschrittswert je Punkt, dann auf die vier Ecken jedes Querschnitts verteilen
@@ -1250,8 +1261,12 @@ class Viewer {
       const progress = fraction > 0 && lowerPoint < lastPointIndex ? pointProgress[lowerPoint] + (pointProgress[lowerPoint+1] - pointProgress[lowerPoint])*fraction : pointProgress[lowerPoint];     // zwischen zwei Punkten: anteilig
       cornerProgress[sectionIndex*5] = cornerProgress[sectionIndex*5+1] = cornerProgress[sectionIndex*5+2] = cornerProgress[sectionIndex*5+3] = cornerProgress[sectionIndex*5+4] = progress; }
     gl.bindBuffer(gl.ARRAY_BUFFER, this.solidProgressBuffer); gl.bufferData(gl.ARRAY_BUFFER, cornerProgress, gl.DYNAMIC_DRAW);
+    this.solidCornerProgress = this.keepSolidArrays ? cornerProgress : null;
   }
-  setSolidMode(enabled, showGhost, colourByLineKind) { this.isSolid = enabled && this.canDrawSolid; this.showGhost = !!showGhost; this.colourByLineKind = !!colourByLineKind;
+  setSolidMode(enabled, showGhost, colourByLineKind, isRealistic) { this.isSolid = enabled && this.canDrawSolid; this.showGhost = !!showGhost; this.colourByLineKind = !!colourByLineKind;
+    this.isRealistic = !!isRealistic && this.isSolid;
+    if (this.isRealistic !== !!this.keepSolidArrays) {      // die Felder der Bahnkörper nur behalten, solange "Realistisch" gewählt ist
+      this.keepSolidArrays = this.isRealistic; if (this.isRealistic) this.solidBuiltForModel = null; else this.solidArrays = this.solidCornerProgress = null; }
     if (this.isSolid) this.updateSolidGeometry(); this.updateLineKindLegend(); this.draw(); }
   // Legende der Ansicht "Linientyp": nur die Linientypen, die in diesem Druck vorkommen
   updateLineKindLegend() { const legend = this.canvas.parentElement && this.canvas.parentElement.querySelector(".kindLegend"); if (!legend) return;
@@ -1294,6 +1309,16 @@ class Viewer {
     const reachRadius = Math.max(this.radius*2.2, this.bedRadius || 0) + Math.hypot(center[0]-this.homeCenter[0], center[1]-this.homeCenter[1], center[2]-this.homeCenter[2]);
     const viewProjection = Matrix.multiply(Matrix.perspective(this.fieldOfView, width/height, Math.max(distance - reachRadius, distance/40, 0.05), distance + reachRadius), Matrix.lookAt(eyePosition, center, [0, 0, 1]));
     const drawSolid = this.isSolid && this.solidIndexCount > 0;
+    // Ansicht "Realistisch": zeichnet three.js auf einer eigenen Fläche darüber (realistisch.js). Solange die Datei noch
+    // lädt, oder wenn sie nicht zeichnen kann, bleibt es bei der Ansicht "Körper".
+    if (this.realistic) {
+      let isDrawn = false;
+      if (this.isRealistic && drawSolid && this.solidArrays) {
+        const layerNow = this.layers[Math.max(0, Math.min(layerCount - 1, Math.floor(this.estimatedProgress)))];
+        try { isDrawn = this.realistic.render(this, { eyePosition, distance, bedOffsetZ, near: Math.max(distance - reachRadius, distance/40, 0.05), far: distance + reachRadius,
+                                                       glowSpan: this.nozzlePosition ? 6 / Math.max(this.layerDuration(layerNow), 0.5) : 0, detailLevel }); }
+        catch (error) { console.error("Ansicht „Realistisch“ kann nicht zeichnen:", error); this.realistic.setShown(false); this.realistic = null; this.realisticFailed = true; return this.draw(); } }
+      this.realistic.setShown(isDrawn); if (isDrawn) return; }
     let lightMatrix = null;
     gl.enable(gl.DEPTH_TEST);
     const cameraKey = drawSolid ? [center[0], center[1], center[2], distance, this.azimuth, this.elevation, Math.floor(this.estimatedProgress)].join() : "";
@@ -1372,10 +1397,20 @@ let timingMode = "b";   // Bewegungssimulation. Das Zuschlags-Verfahren ("a") gi
 function markDisplayMode(mode) { document.querySelectorAll(".modeSelect").forEach(select => { select.value = mode; }); }
 function setDisplayMode(mode) {
   localStorage.setItem("ansicht", mode);
-  for (const printerId in views) { const viewer = views[printerId].viewer; viewer.setSolidMode(mode.startsWith("solid"), mode === "solid+", mode === "solidtypes");
+  for (const printerId in views) { const viewer = views[printerId].viewer; viewer.setSolidMode(mode.startsWith("solid") || mode === "real", mode === "solid+", mode === "solidtypes", mode === "real");
+    if (mode === "real") loadRealisticView(viewer);
     const printerElement = document.getElementById("p-" + printerId), note = printerElement && printerElement.querySelector(".v3note");
     if (note && viewer.isSolid && viewer.solidNote) note.textContent = viewer.solidNote; }
   markDisplayMode(mode);
+}
+// Ansicht "Realistisch": three.js und realistisch.js werden erst geholt, wenn jemand die Ansicht wählt
+let realisticModule = null;
+function loadRealisticView(viewer) {
+  if (viewer.realistic || viewer.realisticLoading || viewer.realisticFailed) return;
+  viewer.realisticLoading = true;
+  (realisticModule || (realisticModule = import("./realistisch.js"))).then(module => { viewer.realistic = new module.RealisticView(viewer); viewer.draw(); })
+    .catch(error => { console.error("Ansicht „Realistisch“ nicht ladbar:", error); viewer.realisticFailed = true; realisticModule = null; })
+    .finally(() => { viewer.realisticLoading = false; });
 }
 function setTimingMode(mode) {
   timingMode = mode; localStorage.setItem("zeitmodus", mode);
@@ -1570,6 +1605,7 @@ function updateView(printer, printerElement) {
   const viewBox = printerElement.querySelector(".v3"), note = printerElement.querySelector(".v3note");
   let viewState = views[printer.id];
   if (!viewState) { viewState = views[printer.id] = { viewer: new Viewer(viewBox.querySelector("canvas")), modelKey: null, isLoading: false };
+    if (viewState.viewer.isRealistic) loadRealisticView(viewState.viewer);
     new IntersectionObserver(entries => { viewState.isOffscreen = !entries[0].isIntersecting; }).observe(viewBox.querySelector("canvas")); }
   // Stand laut Drucker merken; die Position in der Ansicht kommt aus der Uhr des Servers (siehe clockReceive)
   const now = performance.now();

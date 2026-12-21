@@ -41,8 +41,11 @@ Die Oberfläche und die Kommentare im Code sind auf Deutsch.
 ## Was der Drucker braucht
 
 - Er muss im selben Netz sein wie der Rechner, auf dem das Programm läuft.
-- Für die 3D-Ansicht: ein Speichermedium im Drucker (USB-Stick oder SD-Karte, je nach Modell) und die Einstellung,
-  gesendete Druckdateien darauf zu speichern. Ohne das gibt es Status und Kamera, aber keine 3D-Ansicht.
+- Für die 3D-Ansicht: nichts weiter bei Druckern mit Dateidienst (geprüft am H3C). Das Programm holt die Druckdatei
+  aus dem internen Speicher, dort legt der Drucker jeden Auftrag ab, auch ohne eingesteckten Stick. Bietet ein Drucker
+  den Dateidienst nicht an (ob das bei P1 und A1 so ist, ist nicht geprüft), holt das Programm die Datei per FTP vom
+  Speichermedium. Dann braucht es einen USB-Stick oder eine SD-Karte im Drucker und die Einstellung, gesendete
+  Druckdateien darauf zu speichern; ohne das gibt es Status und Kamera, aber keine 3D-Ansicht.
 - Für das Kamerabild bei Modellen mit Videokamera (X1, H2, H3): am Drucker „LAN Only Liveview“ einschalten.
 - Die Kamera zeigt ihr Bild immer nur einem Zuschauer. Schaut gerade Bambu Studio oder die Handy-App zu, bleibt das
   Bild hier schwarz.
