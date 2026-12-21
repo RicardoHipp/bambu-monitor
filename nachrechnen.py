@@ -72,13 +72,13 @@ def bundle(rows):
             close_bundle()
         if not current:
             current = {"print": row["print"], "n": row["n"], "n2": row["n"], "actual": 0.0, "speed": 1.0, "k": 0,
-                   "L": {"Ta": [0.0] * gcodeview.NT, "Tb": [0.0] * gcodeview.NT, "As": 0, "Bd": 0.0, "P": 0, "Ba": 0.0}}
+                   "L": {"Ta": [0.0] * gcodeview.NT, "Tb": [0.0] * gcodeview.NK, "As": 0, "Bd": 0.0, "P": 0, "Ba": 0.0, "K": 0}}
         current["n2"] = row["n"]; current["k"] += 1
         current["actual"] += row["actual"] * row["speed"]            # auf 100 % Tempo umgerechnet
         for key in ("Ta", "Tb"):
             current["L"][key] = [total + part for total, part in zip(current["L"][key], row["L"][key])]
-        for key in ("As", "Bd", "P", "Ba"):
-            current["L"][key] += row["L"][key]
+        for key in ("As", "Bd", "P", "Ba", "K"):
+            current["L"][key] += row["L"].get(key, 0)
         if current["actual"] >= BUNDLE_MIN:
             close_bundle()
     close_bundle()
@@ -103,19 +103,20 @@ def evaluate(rows, weights):
 
 def weights_text(mode, weights, support):
     lines = []
-    for i, name in enumerate(gcodeview.TYPES):
+    tail = len(weights) - 4                    # dahinter: Ecken, Bahnanfang, Beschleunigung, kurze Deckflaechen-Bahn
+    for i, name in enumerate(gcodeview.TYPES if mode == "a" else gcodeview.TIME_NAMES):
         if support[i] < 1:
             continue
         percent = (weights[i] - 1) * 100
         text = "läuft wie berechnet" if abs(percent) < 1.5 else f'{abs(percent):.1f} % {"langsamer" if percent > 0 else "schneller"} als berechnet'
-        lines.append(f"      {name:<16} {text:<34} (Grundlage: {support[i]:.0f} s gemessene Zeit)")
+        lines.append(f"      {name:<26} {text:<34} (Grundlage: {support[i]:.0f} s gemessene Zeit)")
     if mode == "a":
-        lines.append(f"      Zuschlag je Ecke  {weights[gcodeview.NT] * 1000:.2f} ms")
+        lines.append(f"      Zuschlag je Ecke  {weights[tail] * 1000:.2f} ms")
     else:
-        lines.append(f"      Eckentempo        {gcodeview.CF_LO + weights[gcodeview.NT] * (gcodeview.CF_HI - gcodeview.CF_LO):.2f}-fach des Werts im G-Code")
-    lines.append(f"      Zeit je Bahnanfang {weights[gcodeview.NT + 1] * 1000:.0f} ms")
+        lines.append(f"      Eckentempo        etwa {gcodeview.CF_LO + weights[tail] * (gcodeview.CF_HI - gcodeview.CF_LO):.1f} mm/s durch eine 90-Grad-Ecke")
+    lines.append(f"      Zeit je Bahnanfang {weights[tail + 1] * 1000:.0f} ms")
     if mode != "a":
-        lines.append(f"      Beschleunigung    etwa {100 * (gcodeview.ACC_LO + weights[gcodeview.NT + 2] * (1 - gcodeview.ACC_LO)):.0f} % des Werts im G-Code")
+        lines.append(f"      Beschleunigung    etwa {100 * (gcodeview.ACC_LO + weights[tail + 2] * (gcodeview.ACC_HI - gcodeview.ACC_LO)):.0f} % des Werts im G-Code")
     return "\n".join(lines)
 
 
@@ -202,7 +203,7 @@ def main():
                 out("       erste Hälfte:                 " + fmt(stats(errs[:half], actuals[:half])))
                 out("       zweite Hälfte:                " + fmt(stats(errs[half:], actuals[half:])))
             # Werte
-            support = [sum(row["u"][i] for row in rows) for i in range(gcodeview.NT)]
+            support = [sum(row["u"][i] for row in rows) for i in range(len(rows[0]["u"]) - 4)]
             out("  Beste Werte (aus allen Schichten dieser Bedingungen):")
             out(weights_text(mode, best_weights, support))
             # 5 schlechteste Schichten
@@ -211,8 +212,9 @@ def main():
             out("       Druck                          Schichten    echt   gerechnet  Abw.    Bahnen  Segm.  größte Anteile")
             for row, error in worst:
                 type_times = row["L"]["Ta" if mode == "a" else "Tb"]; total = sum(type_times) or 1
-                top = sorted(range(gcodeview.NT), key=lambda i: -type_times[i])[:2]
-                share = ", ".join(f"{gcodeview.TYPES[i]} {type_times[i] / total * 100:.0f} %" for i in top if type_times[i] > 0)
+                type_names = gcodeview.TYPES if mode == "a" else gcodeview.TIME_NAMES
+                top = sorted(range(len(type_times)), key=lambda i: -type_times[i])[:2]
+                share = ", ".join(f"{type_names[i]} {type_times[i] / total * 100:.0f} %" for i in top if type_times[i] > 0)
                 span = str(row["n"]) if row["n2"] == row["n"] else f'{row["n"]}-{row["n2"]}'
                 out(f'       {prints[row["print"]]["name"][:30]:<30} {span:>9}  {row["actual"]:6.1f}s  {row["actual"] + error:7.1f}s  {error / row["actual"] * 100:+5.0f} %  '
                     f'{row["L"]["P"]:>6}  {row["L"]["As"]:>5}  {share}')

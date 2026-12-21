@@ -24,9 +24,9 @@ der Bambu-Cloud verbunden, ein Umstellen auf den LAN-Modus ist nicht nötig.
   Linientyp; die Ansicht läuft mit dem Druck mit
 - **Kamerabild:** direkt vom Drucker, klein im Bild oder groß
 - **Eigene Zeitrechnung:** Restzeit und Uhrzeit des Druckendes aus einer Bewegungssimulation, die mit jedem Druck
-  aus den wirklichen Schichtzeiten dazulernt; nach dem Druck der Vergleich von Vorhersage und Wirklichkeit
+  aus den Meldungen des Druckers (Fortschrittsmarken und Schichtwechsel) dazulernt; nach dem Druck der Vergleich von Vorhersage und Wirklichkeit
 - **Archiv:** Jeder Druck wird mit Druckdatei und gemessenen Zeiten abgelegt
-- **Zeitraffer:** Videos vom Speicher des Druckers ansehen und herunterladen
+- **Zeitraffer:** Videos aus dem internen Speicher und vom Speichermedium des Druckers ansehen und herunterladen
 - **Licht schalten:** der einzige Steuerbefehl; alles andere ist reine Anzeige
 
 ## Stand
@@ -46,10 +46,10 @@ Die Oberfläche und die Kommentare im Code sind auf Deutsch.
 - Für das Kamerabild bei Modellen mit Videokamera (X1, H2, H3): am Drucker „LAN Only Liveview“ einschalten.
 - Die Kamera zeigt ihr Bild immer nur einem Zuschauer. Schaut gerade Bambu Studio oder die Handy-App zu, bleibt das
   Bild hier schwarz.
-- Für die Zeitraffer: Der Drucker muss sie auf dem Speichermedium ablegen (USB-Stick), nicht im internen Speicher.
-  An Videos im internen Speicher kommt das Programm nicht heran. Am H3C stellt man das in Bambu Studio um: im
-  Fenster „Druckauftrag senden“ über das Symbol neben „Zeitraffer“ (nur sichtbar, wenn ein Stick steckt). Bambu
-  Studio merkt sich die Wahl für die folgenden Drucke. Wie es bei anderen Modellen ist, ist nicht geprüft.
+- Für die Zeitraffer: Bei Druckern mit Dateidienst (geprüft am H3C) zeigt die Seite die Videos aus dem internen
+  Speicher und vom Speichermedium, in zwei Reitern „Intern“ und „Extern“. Es ist dann egal, wo der Drucker sie
+  ablegt. Bietet ein Drucker den Dateidienst nicht an, sind nur die Videos auf dem Speichermedium erreichbar; ob das
+  bei den älteren Modellen (P1, A1) so ist, ist nicht geprüft.
 
 ## Installation
 
@@ -253,6 +253,7 @@ Zugangsdaten und gehören nicht in ein öffentliches Repository; die `.gitignore
 | `gcodeview.py` | Druckdatei holen, G-Code in Bahnen zerlegen, Bewegungssimulation |
 | `camera.py` | Kamerabild |
 | `zeitraffer.py` | Zeitraffer-Videos vom Drucker |
+| `dateidienst.py` | Dateizugang des Druckers auf Port 6000 (interner und externer Speicher, nur lesend) |
 | `optimieren.py`, `nachrechnen.py`, `lernen_neu_aufbauen.py` | Zeitrechnung an archivierten Drucken prüfen und nachstellen |
 | `app.py` | Windows-App |
 | `web/index.html` | die Seite |
@@ -269,6 +270,9 @@ Quelltext anderer Projekte gelernt:
   der Druckdateien auf den verschiedenen Modellen
 - [OctoEverywhere](https://github.com/QuinnDamerell/OctoPrint-OctoEverywhere) (AGPL-3.0): Hinweis zur Bauraumtemperatur bei
   Modellen ohne Fühler
+- [bambino](https://github.com/vena/bambino) (AGPL-3.0) und
+  [open-bamboo-networking](https://github.com/ClusterM/open-bamboo-networking): Beschreibung des Dateidienstes auf Port 6000,
+  über den der interne Speicher erreichbar ist. Übernommen ist nur das Wissen über den Ablauf, kein Code.
 
 ## Lizenz
 
