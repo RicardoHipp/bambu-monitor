@@ -21,7 +21,11 @@ der Bambu-Cloud verbunden, ein Umstellen auf den LAN-Modus ist nicht nötig.
 - **Status:** Auftrag, Fortschritt, Schicht, Vorbereitungsschritte, Temperaturen, Lüfter, Tür, Licht
 - **Filament:** Fächer mit Farbe, Sorte und Restmenge; bei Druckern mit Düsenwechsler auch Düse und Temperatur je Fach
 - **3D-Ansicht:** Der G-Code der Druckdatei als Linien oder als Körper, in den Farben der Spulen oder nach
-  Linientyp; die Ansicht läuft mit dem Druck mit
+  Linientyp; die Ansicht läuft mit dem Druck mit, frisch Gedrucktes glüht kurz nach. Wahlweise mit Vorschau des noch
+  nicht gedruckten Teils (durchsichtig oder voll, also das fertige Teil)
+- **Ansicht „Realistisch“:** dieselben Bahnen mit three.js gezeichnet: Licht der beiden LED-Leisten mit weichen
+  Schatten, Kontaktschatten, Oberfläche je Filament (matt, Silk, CF …), Druckplatte nach Plattentyp, dazu ein
+  abschaltbarer Kamera-Look mit Tiefenunschärfe
 - **Kamerabild:** direkt vom Drucker, klein im Bild oder groß
 - **Eigene Zeitrechnung:** Restzeit und Uhrzeit des Druckendes aus einer Bewegungssimulation, die mit jedem Druck
   aus den Meldungen des Druckers (Fortschrittsmarken und Schichtwechsel) dazulernt; nach dem Druck der Vergleich von Vorhersage und Wirklichkeit

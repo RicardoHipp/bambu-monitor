@@ -57,7 +57,9 @@ Bedienung
   Ganz beendet wird das Programm nur über "Beenden".
 - Nach dem Start eines Drucks dauert es 20 bis 40 Sekunden, bis die 3D-Ansicht erscheint: Das Programm holt die
   Druckdatei vom Drucker und berechnet Bahnen und Druckzeiten. Solange steht dort eine Lademeldung.
-- Ansichten: Linien, Körper (Standard), Körper + Vorschau.
+- Ansichten (Menü unten rechts in der 3D-Ansicht): Linien, Körper (Standard), Linientyp und Realistisch, jeweils
+  wahlweise mit Vorschau des noch nicht gedruckten Teils (durchsichtig oder voll). Realistisch zeichnet mit Licht der
+  LED-Leisten, weichen Schatten und der Oberfläche des Filaments; dort gibt es zusätzlich den Kamera-Look.
 - 3D-Ansicht: Ziehen dreht, Umschalt+Ziehen oder rechte Maustaste verschiebt, Mausrad zoomt, Doppelklick setzt zurück.
 
 
