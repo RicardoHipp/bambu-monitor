@@ -15,9 +15,9 @@ jobs:
   bauen:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 
@@ -44,7 +44,7 @@ jobs:
       # GitHub packt ein Artefakt beim Herunterladen selbst als ZIP. Deshalb wird hier der Ordner abgelegt und nicht die
       # fertige ZIP - sonst läge eine ZIP in der ZIP. Im Release (nächster Schritt) hängt die ZIP direkt.
       - name: App als Artefakt ablegen
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: BambuMonitor
           path: |
