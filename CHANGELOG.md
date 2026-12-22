@@ -3,6 +3,14 @@
 Alle Änderungen an Bambu Monitor, die neueste Version zuerst. Unter „Noch nicht veröffentlicht“ steht, was im
 Repository schon enthalten ist, aber noch in keiner Version zum Herunterladen.
 
+## v0.2.1 – 22.12.2026
+
+### Behoben
+
+- **Seite sprang alle paar Sekunden um ein paar Pixel:** Die Einpassung des Druckerbereichs ins Fenster schaukelte sich
+  auf: Die Höhe der Ansicht bestimmt die Spaltenbreiten, die wieder die Höhe der rechten Spalte und damit den Zoom.
+  Zoom und Ansichtshöhe ändern sich jetzt nur noch, wenn sich das Fenster ändert oder der neue Wert deutlich abweicht.
+
 ## v0.2.0 – 22.12.2026
 
 ### Neu

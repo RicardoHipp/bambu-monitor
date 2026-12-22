@@ -545,8 +545,11 @@ function settleWheels() {
 //    der Druckerbereich im Ganzen verkleinert (zoom), aber nicht unter 75 %, sonst wird die Schrift zu klein.
 // 2. Die 3D-Ansicht bekommt die Höhe, mit der die linke Spalte (Ansicht + Luft) genauso hoch wird wie die rechte;
 //    ist das Fenster höher als nötig, füllt sie es aus.
-// Keine der gemessenen Größen hängt von der Höhe der Ansicht ab - es kann sich also nichts aufschaukeln.
-const SMALLEST_LAYOUT_ZOOM = 0.75, WINDOW_BOTTOM_MARGIN_PX = 16, COLUMN_GAP_PX = 16;
+// Die Höhe der Ansicht bestimmt über ihr Seitenverhältnis die Breite der linken Spalte und damit die der rechten; deren
+// Umbruch ändert wieder ihre Höhe. Deshalb ändern sich Zoom und Ansichtshöhe nur, wenn der neue Wert deutlich abweicht
+// (LAYOUT_ZOOM_STEP, LAYOUT_HEIGHT_STEP_PX) oder sich das Fenster geändert hat. (Bis 22.12.2026 bei jeder Abweichung:
+// Mit jeder Statusmeldung pendelte der Zoom zwischen zwei Werten, die Seite sprang alle zwei Sekunden um ein paar Pixel.)
+const SMALLEST_LAYOUT_ZOOM = 0.75, WINDOW_BOTTOM_MARGIN_PX = 16, COLUMN_GAP_PX = 16, LAYOUT_ZOOM_STEP = 0.02, LAYOUT_HEIGHT_STEP_PX = 12;
 function fitPrinterLayout(printerElement) {
   const viewStage = printerElement.querySelector(".vstage"), sideColumn = printerElement.querySelector(".side"), leftColumn = printerElement.querySelector(".lcol");
   const airPanel = printerElement.querySelector(".p-air"), lastSidePanel = sideColumn && sideColumn.lastElementChild;
@@ -567,8 +570,13 @@ function fitPrinterLayout(printerElement) {
     const aboveViewInColumn = (rectangle(viewStage).top - rectangle(leftColumn).top) / currentZoom;
     viewHeight = Math.round(columnHeight - aboveViewInColumn - 16 - (airPanel ? COLUMN_GAP_PX + airHeight : 0));      // 16 px: Innenrand der Karte unten
   }
-  if (zoom === (printerElement._zoom || 1) && viewHeight === printerElement._viewHeight) return;
-  printerElement._zoom = zoom; printerElement._viewHeight = viewHeight;
+  const windowSize = window.innerWidth + "x" + window.innerHeight, isNewWindow = windowSize !== printerElement._windowSize;
+  const oldZoom = printerElement._zoom || 1, oldViewHeight = printerElement._viewHeight;
+  if (zoom === oldZoom && viewHeight === oldViewHeight) { printerElement._windowSize = windowSize; return; }
+  const isSmallChange = !isNewWindow && viewHeight != null && oldViewHeight != null
+    && Math.abs(zoom - oldZoom) < LAYOUT_ZOOM_STEP - 1e-9 && Math.abs(viewHeight - oldViewHeight) < LAYOUT_HEIGHT_STEP_PX;
+  if (isSmallChange) return;
+  printerElement._zoom = zoom; printerElement._viewHeight = viewHeight; printerElement._windowSize = windowSize;
   printerElement.style.zoom = zoom === 1 ? "" : zoom;
   if (viewHeight == null) printerElement.style.removeProperty("--viewHeight"); else printerElement.style.setProperty("--viewHeight", viewHeight + "px");
   const viewState = views[printerElement.id.slice(2)]; if (viewState) requestAnimationFrame(() => viewState.viewer.draw());      // Größe hat sich geändert: neu zeichnen
