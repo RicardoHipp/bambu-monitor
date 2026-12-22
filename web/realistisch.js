@@ -6,6 +6,24 @@
 // index.html. Gezeichnet wird auf eine eigene Fläche, die über der bisherigen liegt und keine Mausereignisse annimmt -
 // drehen, schieben und zoomen laufen weiter über die Fläche darunter.
 import * as THREE from "./three.module.min.js";
+import { GTAOPass } from "./three-zusatz/GTAOPass.js";
+
+// Weiche Schatten der LED-Leisten (seit 22.12.2026): three.js tastet die Schattenkarte beim Weichzeichnen (PCFShadowMap mit
+// shadow.radius) an 17 festen Stellen ab; bei großem Radius zeigt sich die Kante dann als mehrere versetzte Kopien, mit
+// kleinem Radius als Stufen. Hier stattdessen 10 Proben gleichmäßig über einen Kreis, je Bildpunkt um einen zufälligen
+// Winkel gedreht. Weil das ruhende Bild doppelt so fein gerechnet und verkleinert wird, mittelt sich das zu einem glatten
+// Übergang. Gilt für alle Materialien mit Schattenempfang.
+{ const chunk = THREE.ShaderChunk.shadowmap_pars_fragment, start = chunk.indexOf("#if defined( SHADOWMAP_TYPE_PCF )"), end = chunk.indexOf("#elif defined( SHADOWMAP_TYPE_PCF_SOFT )", start);
+  if (start >= 0 && end > start) THREE.ShaderChunk.shadowmap_pars_fragment = chunk.slice(0, start) + `#if defined( SHADOWMAP_TYPE_PCF )
+			vec2 texelSize = vec2( 1.0 ) / shadowMapSize;
+			float rotation = 6.2831853 * fract( sin( dot( gl_FragCoord.xy, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+			float lit = 0.0;
+			for ( int i = 0; i < 10; i ++ ) {
+				float share = ( float( i ) + 0.5 ) / 10.0, angle = float( i ) * 2.39996 + rotation;
+				lit += texture2DCompare( shadowMap, shadowCoord.xy + vec2( cos( angle ), sin( angle ) ) * sqrt( share ) * shadowRadius * texelSize, shadowCoord.z );
+			}
+			shadow = lit / 10.0;
+		` + chunk.slice(end); }
 
 const HOT_COLOUR = new THREE.Vector3(1.0, 0.16, 0.03);
 // Glut wie bei flüssigem Eisen: frisch kräftig rot, beim Abkühlen über tiefrot zu dunkelrot, dann die Filamentfarbe.
@@ -42,8 +60,9 @@ class GlowHalo {
     this.black = new THREE.MeshBasicMaterial({ color: 0x000000 });
   }
   // Szene einmal nur mit dem Glühenden zeichnen, weichzeichnen, aufs fertige Bild legen. swap: [Objekt, Material im Lichthof]
-  render(scene, camera, glowObjects, hiddenObjects, width, height) {
-    const renderer = this.renderer, [glow, spare] = this.targets, size = [Math.max(1, Math.round(width / 4)), Math.max(1, Math.round(height / 4))];
+  render(scene, camera, glowObjects, hiddenObjects, width, height, pixelsPerScreenPixel) {
+    // halbe Bildschirmauflösung, unabhängig davon, wie fein das Bild gerechnet wird: der Hof ist überall gleich breit
+    const scale = 2 * (pixelsPerScreenPixel || 1), renderer = this.renderer, [glow, spare] = this.targets, size = [Math.max(1, Math.round(width / scale)), Math.max(1, Math.round(height / scale))];
     if (glow.width !== size[0] || glow.height !== size[1]) { glow.setSize(...size); spare.setSize(...size); }
     const restore = [], background = scene.background;
     scene.traverse(object => { if (!object.isMesh || !object.visible) return;
@@ -176,25 +195,220 @@ function buildNozzle() {
   return { nozzle, strand };
 }
 
+// LED-Leisten des Druckers (H3C, Angaben von Ricardo 21.12.2026): links und rechts neben dem Bett, etwa 15 cm über dem
+// Bett, wenn es auf Z 0 steht, etwa 20 cm lang, von vorne nach hinten, um 45 Grad nach unten zum Bett hin geneigt. Wie weit seitlich neben der Bettkante: geschätzt.
+// Je Leiste eine Lampe in ihrer Mitte, mit der Helligkeit der ganzen Leiste; die Weichheit des Schattens kommt aus dem
+// Weichzeichnen der Schattenkarte (oben). Bis 22.12.2026 vier, dann zwei Lampen je Leiste: Jede wirft eine eigene harte
+// Kante, an der Innenwand eines Bechers sah man sie als schräges Muster, und jede Lampe kostet eine Schattenkarte mehr.
+const LED_STRIPS = { heightMm: 150, lengthMm: 200, besideBedMm: 20, lightsPerStrip: 1, spreadMm: 30, colour: 0xf3f5ff, intensity: 160000, halfAngle: 1.3, shadowRadius: 80 };
+// Weiche Schatten: Echte Leisten haben eine Streuscheibe, und das Licht wird von den Wänden zurückgeworfen. Nachgebildet
+// durch Lichtpunkte, die versetzt über eine breitere Fläche verteilt sind (spreadMm quer zur Leiste), durch kleine,
+// weich gefilterte Schattenkarten und durch etwas mehr Umgebungslicht.
+
+// Nachbearbeitung des Bildes:
+//  - Kontaktschatten (GTAO aus three.js): dunkler, wo Flächen eng beieinanderliegen - am Fuß des Teils, in Ecken und
+//    Rillen. Tiefe und Flächenrichtung dafür zeichnet diese Klasse selbst, weil sie nur das Gedruckte enthalten dürfen
+//    (das fertige Verfahren würde auch die noch nicht gedruckten Schichten einrechnen).
+//  - Kamera-Look (abschaltbar): Tiefenunschärfe mit der Schärfe in der Bildmitte, dunklerer Bildrand, feines Rauschen.
+//  - am Ende Helligkeitsanpassung und Farbraum für den Bildschirm (sonst macht das three.js beim Zeichnen).
+class PostEffects {
+  constructor(renderer, scene, camera) {
+    this.renderer = renderer; this.scene = scene; this.camera = camera;
+    this.sceneTarget = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+    this.geometryTarget = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: new THREE.DepthTexture(1, 1) });
+    this.aoTarget = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    // Flächenrichtung der Bahnen wie in der Beleuchtung aus ihrem gerundeten Profil (siehe buildPartMaterial), nicht aus
+    // den kantigen Dreiecken. (Bis 21.12.2026 aus den Dreiecken: Deren steile Flanke stand je nach Rundung der Wand und
+    // Blickwinkel fast quer zum Blick, die Kontaktschatten machten daraus harte schwarze Striche auf einzelnen Linien,
+    // die bei kleiner Drehung kamen und gingen.) Alles ohne Profil (Bett, Düse, Wände; profile.z = -1) wie bisher.
+    this.geometryMaterial = new THREE.ShaderMaterial({ uniforms: { uLimit: { value: 0 } }, side: THREE.DoubleSide,
+      vertexShader: window.strandShared.glsl + `
+        varying float vProgress; varying vec3 vViewPosition; varying vec3 vProfile;
+        void main() { vec3 local;
+          if (strandC.z < 0.0) { local = position; vProfile = vec3(0.0, 0.0, -1.0); vProgress = -1.0; }      // Bett, Düse, Wände
+          else { computeStrand(position); local = strandPosition; vProfile = strandProfile; vProgress = strandProgressValue; }
+          vec4 viewPosition = modelViewMatrix * vec4(local, 1.0); vViewPosition = viewPosition.xyz; gl_Position = projectionMatrix * viewPosition; }`,
+      fragmentShader: `uniform float uLimit; varying float vProgress; varying vec3 vViewPosition; varying vec3 vProfile;
+        void main() { if (vProgress >= uLimit) discard;
+          vec3 normal;
+          if (vProfile.z < -0.5) { normal = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); if (normal.z < 0.0) normal = -normal; }
+          else { float across = length(vProfile.xy); vec2 crossDirection = across > 0.0001 ? vProfile.xy / across : vec2(0.0); float upShare = clamp(vProfile.z, 0.0, 1.0);
+            float tilt = upShare > 0.999 ? 1.5708 - smoothstep(0.84, 1.0, across) * 0.55 : (2.0 * upShare - 1.0) * 0.62;      // wie nearNormal in buildPartMaterial
+            normal = normalize((viewMatrix * vec4(crossDirection * cos(tilt), sin(tilt), 0.0)).xyz); }
+          gl_FragColor = vec4(normal * 0.5 + 0.5, 1.0); }` });
+    this.geometryMaterial.defaultAttributeValues = Object.assign({}, this.geometryMaterial.defaultAttributeValues, { strandC: [0, 0, -1, 0] });      // Bett, Düse, Wände: keine Bahn, immer da, ohne Profil
+    // Innenraum: nur von innen, wie im sichtbaren Bild. (Bis 21.12.2026 von beiden Seiten: Stand die Kamera über der Decke
+    // oder neben einer Wand, lag diese in der Tiefenmessung vor allem - das ganze Bild wurde unscharf, die Kontaktschatten
+    // falsch, ab einer festen Neigung von etwa 70 Grad bzw. einem festen Abstand.)
+    this.insideOnlyMaterial = this.geometryMaterial.clone(); this.insideOnlyMaterial.side = THREE.BackSide;
+    this.insideOnlyMaterial.uniforms = this.geometryMaterial.uniforms; this.insideOnlyMaterial.defaultAttributeValues = this.geometryMaterial.defaultAttributeValues;
+    this.gtao = new GTAOPass(scene, camera, 1, 1);
+    this.gtao.setGBuffer(this.geometryTarget.depthTexture, this.geometryTarget.texture);
+    // Reichweite in mm. Klein halten: Ab etwa 5 mm zeichnete das Verfahren den Kontaktschatten ein paar Millimeter neben
+    // die Kante, mit einem hellen Spalt dazwischen - das Teil schien über dem Bett zu schweben (21.12.2026, bei 12 mm deutlich).
+    this.gtao.updateGtaoMaterial({ radius: 3, distanceExponent: 1, thickness: 1, scale: 1.5, samples: 16, distanceFallOff: 1, screenSpaceRadius: false });
+    this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, radiusExponent: 1, rings: 2, samples: 16 });
+    this.finalMaterial = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false,
+      uniforms: { tColor: { value: null }, tDepth: { value: null }, cameraNear: { value: 1 }, cameraFar: { value: 1000 }, focusDistance: { value: 100 }, cameraLook: { value: 0 }, resolution: { value: new THREE.Vector2(1, 1) }, seed: { value: 0 }, pixelsPerScreenPixel: { value: 1 } },
+      vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+      fragmentShader: `#include <common>
+        #include <packing>
+        uniform sampler2D tColor; uniform highp sampler2D tDepth; uniform float cameraNear, cameraFar, focusDistance, cameraLook, seed, pixelsPerScreenPixel; uniform vec2 resolution; varying vec2 vUv;
+        float distanceAt(vec2 uv) { return -perspectiveDepthToViewZ(texture2D(tDepth, uv).x, cameraNear, cameraFar); }
+        // Unschärfekreis in gerechneten Bildpunkten: wächst langsam mit dem Abstand zur Schärfeebene, höchstens 5
+        // Bildschirmpunkte - gleich groß, egal wie fein das Bild gerechnet wird
+        float circleAt(vec2 uv) { return clamp(abs(distanceAt(uv) - focusDistance) / focusDistance * 5.0, 0.0, 5.0) * pixelsPerScreenPixel; }
+        void main() {
+          vec3 colour = texture2D(tColor, vUv).rgb;
+          if (cameraLook > 0.5) {
+            // Tiefenunschärfe ohne harte Übergänge (21.12.2026; vorher sprang sie an Kanten und an einer Schwelle):
+            // 1. Der Unschärfekreis wird mit dem der Umgebung gemittelt, sonst springt er, wo die Entfernung springt.
+            // 2. Gemittelt wird über 32 Punkte; ein Punkt zählt nur so weit, wie sein eigener Unschärfekreis bis hierher
+            //    reicht - so verschmiert Scharfes nicht in den unscharfen Hintergrund.
+            float own = circleAt(vUv), around = 0.0;
+            for (int i = 0; i < 8; i++) { float angle = float(i) * 0.7854; around += circleAt(vUv + vec2(cos(angle), sin(angle)) * 5.0 * pixelsPerScreenPixel / resolution); }
+            float blur = mix(own, around / 8.0, 0.5);
+            vec3 sum = colour; float weight = 1.0;
+            for (int i = 1; i < 32; i++) { float angle = float(i) * 2.39996, reach = sqrt(float(i) / 31.0) * blur;
+              vec2 sampleUv = vUv + vec2(cos(angle), sin(angle)) * reach / resolution;
+              float sampleWeight = clamp(circleAt(sampleUv) - reach + 1.0, 0.0, 1.0);
+              sum += texture2D(tColor, sampleUv).rgb * sampleWeight; weight += sampleWeight; }
+            colour = sum / weight;
+            vec2 fromMiddle = vUv - 0.5; colour *= mix(1.0, smoothstep(0.85, 0.2, length(fromMiddle * vec2(1.1, 1.0))), 0.45);      // dunklerer Rand
+          }
+          gl_FragColor = vec4(colour, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+          if (cameraLook > 0.5) { float noise = fract(sin(dot(floor(gl_FragCoord.xy / pixelsPerScreenPixel) + seed, vec2(12.9898, 78.233))) * 43758.5453); gl_FragColor.rgb += (noise - 0.5) * 0.035; }      // feines Rauschen wie beim Kamerasensor
+        }` });
+    this.finalScene = new THREE.Scene(); this.finalScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.finalMaterial));
+    // Schärfe des Kamera-Looks: Entfernung dessen, was in der Bildmitte wirklich zu sehen ist, aus der Tiefe gemessen.
+    // Fünf Punkte (Mitte und ein kleines Kreuz), ohne den nächsten und den fernsten gemittelt, damit eine Lücke zwischen
+    // zwei Bahnen oder eine Kante die Schärfe nicht springen lässt. Das Ergebnis (ein Wert) wird ohne Warten auf die
+    // Grafikkarte zurückgelesen und gilt ab dem nächsten Bild.
+    this.focusProbeTarget = new THREE.WebGLRenderTarget(1, 1, { type: THREE.FloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    this.focusProbeMaterial = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false,
+      uniforms: { tDepth: { value: null }, cameraNear: { value: 1 }, cameraFar: { value: 1000 }, probeOffset: { value: new THREE.Vector2(0.01, 0.01) } },
+      vertexShader: "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }",
+      fragmentShader: `#include <packing>
+        uniform highp sampler2D tDepth; uniform float cameraNear, cameraFar; uniform vec2 probeOffset;
+        float distanceAt(vec2 uv) { return -perspectiveDepthToViewZ(texture2D(tDepth, uv).x, cameraNear, cameraFar); }
+        void main() {
+          float a = distanceAt(vec2(0.5)), b = distanceAt(vec2(0.5) + vec2(probeOffset.x, 0.0)), c = distanceAt(vec2(0.5) - vec2(probeOffset.x, 0.0)),
+                d = distanceAt(vec2(0.5) + vec2(0.0, probeOffset.y)), e = distanceAt(vec2(0.5) - vec2(0.0, probeOffset.y));
+          float sum = a + b + c + d + e, nearest = min(min(min(a, b), min(c, d)), e), farthest = max(max(max(a, b), max(c, d)), e);
+          gl_FragColor = vec4((sum - nearest - farthest) / 3.0, 0.0, 0.0, 1.0); }` });
+    this.focusProbeScene = new THREE.Scene(); this.focusProbeScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.focusProbeMaterial));
+    this.focusProbeBuffer = new Float32Array(4); this.isReadingFocus = false; this.measuredFocus = null; this.onFocusMeasured = null;
+    this.finalCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  }
+  render(limit, ghost, options, insideOnly) {
+    const renderer = this.renderer, size = renderer.getDrawingBufferSize(this._size || (this._size = new THREE.Vector2())), width = size.x, height = size.y;
+    if (this.sceneTarget.width !== width || this.sceneTarget.height !== height) {
+      this.sceneTarget.setSize(width, height); this.geometryTarget.setSize(width, height); this.aoTarget.setSize(width, height); this.gtao.setSize(width, height); }
+    renderer.setRenderTarget(this.sceneTarget); renderer.render(this.scene, this.camera);
+    // Tiefe und Flächenrichtung nur des Gedruckten (und von Bett, Düse, Wänden), ohne den blassen Rest der Vorschau
+    const ghosts = ghost || [], ghostVisible = ghosts.map(mesh => mesh.visible), background = this.scene.background;
+    ghosts.forEach(mesh => { mesh.visible = false; });
+    this.geometryMaterial.uniforms.uLimit.value = limit.value; this.scene.overrideMaterial = this.geometryMaterial; this.scene.background = null;
+    renderer.setRenderTarget(this.geometryTarget); renderer.setClearColor(0x7f7fff, 1); renderer.clear();
+    if (insideOnly) insideOnly.visible = false;
+    renderer.render(this.scene, this.camera);
+    if (insideOnly) {          // den Innenraum allein dazu, nur seine Innenseiten
+      const others = this.scene.children.filter(object => object !== insideOnly && object.visible); others.forEach(object => { object.visible = false; });
+      insideOnly.visible = true; this.scene.overrideMaterial = this.insideOnlyMaterial; const autoClear = renderer.autoClear; renderer.autoClear = false;
+      renderer.render(this.scene, this.camera); renderer.autoClear = autoClear; others.forEach(object => { object.visible = true; }); }
+    this.scene.overrideMaterial = null; this.scene.background = background; ghosts.forEach((mesh, index) => { mesh.visible = ghostVisible[index]; }); renderer.setClearColor(0x000000, 0);
+    this.gtao.render(renderer, this.aoTarget, this.sceneTarget);
+    if (options.cameraLook && !this.focusProbeFailed) this.measureFocus(width, height);
+    const uniforms = this.finalMaterial.uniforms;
+    uniforms.tColor.value = this.aoTarget.texture; uniforms.tDepth.value = this.geometryTarget.depthTexture; uniforms.cameraNear.value = this.camera.near; uniforms.cameraFar.value = this.camera.far;
+    uniforms.focusDistance.value = Math.max(1, options.focusDistance); uniforms.cameraLook.value = options.cameraLook ? 1 : 0; uniforms.resolution.value.set(width, height); uniforms.seed.value = (uniforms.seed.value + 17.3) % 1000; uniforms.pixelsPerScreenPixel.value = options.pixelsPerScreenPixel || 1;
+    renderer.setRenderTarget(null); renderer.render(this.finalScene, this.finalCamera);
+  }
+  measureFocus(width, height) {
+    const renderer = this.renderer, probe = this.focusProbeMaterial.uniforms;
+    probe.tDepth.value = this.geometryTarget.depthTexture; probe.cameraNear.value = this.camera.near; probe.cameraFar.value = this.camera.far;
+    probe.probeOffset.value.set(0.015 * height / width, 0.015);      // Kreuz von 1,5 % der Bildhöhe
+    renderer.setRenderTarget(this.focusProbeTarget); renderer.render(this.focusProbeScene, this.finalCamera);
+    if (this.isReadingFocus) return;
+    this.isReadingFocus = true;
+    renderer.readRenderTargetPixelsAsync(this.focusProbeTarget, 0, 0, 1, 1, this.focusProbeBuffer).then(() => {
+      this.isReadingFocus = false; const distance = this.focusProbeBuffer[0];
+      if (!(distance > 0 && distance < this.camera.far * 0.999)) return;
+      const hasChanged = !this.measuredFocus || Math.abs(distance - this.measuredFocus) > this.measuredFocus * 0.005;
+      this.measuredFocus = distance; if (hasChanged && this.onFocusMeasured) this.onFocusMeasured();
+    }).catch(() => { this.isReadingFocus = false; this.focusProbeFailed = true; });      // Grafikkarte kann es nicht: Schärfe wie früher über die Ebene
+  }
+}
+
+// Oberfläche je Filament, nach dem Namen des Filaments in der Druckdatei ("Bambu PLA Silk @BBL H3C"). Die erste passende
+// Zeile gilt. roughness: 0 = spiegelnd, 1 = ganz matt; metalness: Anteil metallischen Glanzes (Silk schimmert).
+const FILAMENT_SURFACES = [
+  [/silk/i,              { roughness: 0.22, metalness: 0.30 }],
+  [/-?cf\b|carbon/i,     { roughness: 0.80, metalness: 0.05 }],
+  [/matte/i,             { roughness: 0.86, metalness: 0.00 }],
+  [/petg|translucent/i,  { roughness: 0.28, metalness: 0.00 }],
+  [/tpu/i,               { roughness: 0.62, metalness: 0.00 }],
+  [/abs|asa/i,           { roughness: 0.55, metalness: 0.00 }],
+];
+const DEFAULT_SURFACE = { roughness: 0.50, metalness: 0.00 };      // PLA Basic, unbekannte und namenlose: leichter Glanz
+function filamentSurface(name) { const match = FILAMENT_SURFACES.find(([pattern]) => pattern.test(name || "")); return match ? match[1] : DEFAULT_SURFACE; }
+
+// Innenraum des Druckers: Wände, Decke und Boden um das Bett, fest am Gehäuse. Nur die Innenseiten werden gezeichnet,
+// so schaut man von außen durch die nahe Wand hinein. Maße geschätzt (H3C: Bett 330 x 320 mm, Bauhöhe 325 mm).
+const CHAMBER = { besideMm: 70, behindMm: 70, frontMm: 50, aboveStripMm: 45, travelMm: 340, colour: 0x2e3135 };
+
 export class RealisticView {
   constructor(viewer) {
     this.viewer = viewer;
     const canvas = this.canvas = document.createElement("canvas"); canvas.className = "realCanvas"; canvas.setAttribute("aria-hidden", "true");
     viewer.canvas.insertAdjacentElement("afterend", canvas);
+    // Kamerawerte im Bild (21.12.2026, zur Fehlersuche): so steht auf jedem Bildschirmfoto, wie die Ansicht eingestellt war.
+    // Im Menü unten rechts ein- und ausschaltbar ("Kamerawerte anzeigen", viewer.showReadout).
+    const readout = this.readout = document.createElement("div"); readout.className = "realReadout";
+    Object.assign(readout.style, { position: "absolute", left: "10px", top: "52px", zIndex: 3, padding: "6px 8px", borderRadius: "8px", background: "rgba(0,0,0,.6)",
+      color: "#fff", font: "11px/1.35 ui-monospace, Consolas, monospace", whiteSpace: "pre", pointerEvents: "none" });
+    canvas.insertAdjacentElement("afterend", readout);
     const renderer = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1.0;      // hält die Filamentfarben, statt helle Flächen auszubleichen
-    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;      // mit eigenem Weichzeichnen, siehe oben
     const scene = this.scene = new THREE.Scene(); scene.background = new THREE.Color(0x0c0e11);
-    scene.environment = buildEnvironment(renderer); scene.environmentIntensity = 0.38;
+    scene.environment = buildEnvironment(renderer); scene.environmentIntensity = 0.14;      // wenig: das Licht kommt von den LED-Leisten, sonst verschwimmen ihre Schatten
     this.camera = new THREE.PerspectiveCamera(35, 1, 1, 1000); this.camera.up.set(0, 0, 1);
     // Hauptlicht aus derselben Richtung wie in der Ansicht "Körper"; es wirft den Schatten
-    const sun = this.sun = new THREE.DirectionalLight(0xfff4e6, 1.7); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096);
-    scene.add(sun); scene.add(sun.target);
-    scene.add(new THREE.HemisphereLight(0xdfe8f5, 0x1a1c20, 0.22));
+    // Licht wie im Drucker: zwei LED-Leisten links und rechts neben dem Bett (siehe LED_STRIPS), fest am Gehäuse.
+    // three.js hat ein Flächenlicht, das aber keine Schatten wirft; deshalb ist jede Leiste eine Reihe von Spots mit
+    // eigenem Schatten. Zusammen ergeben sie weiche Schatten nach beiden Seiten.
+    this.stripLights = [];
+    for (const side of [-1, 1]) for (let i = 0; i < LED_STRIPS.lightsPerStrip; i++) {
+      const light = new THREE.SpotLight(LED_STRIPS.colour, 0, 0, LED_STRIPS.halfAngle, 0.7, 2);
+      // Schattenkarte 2048 Punkte, auf den inneren Teil des Lichtkegels begrenzt (focus): Mit 512 Punkten über den ganzen
+      // Kegel von fast 150 Grad war ein Punkt über 1 mm groß, die Rillen der Wände beschatteten sich fleckig selbst.
+      light.castShadow = true; light.shadow.mapSize.set(2048, 2048); light.shadow.focus = 0.55; light.shadow.radius = LED_STRIPS.shadowRadius;
+      light.shadow.camera.near = 20; light.shadow.camera.far = 1200;
+      // normalBias 0,5 mm: Die Lagen einer Wand beschatten sich sonst Lage für Lage leicht gegenseitig; im Halbschatten
+      // gab das Wellenmuster.
+      light.shadow.bias = -0.0005; light.shadow.normalBias = 0.5; light.userData = { side, index: i };
+      scene.add(light); scene.add(light.target); this.stripLights.push(light); }
+    // die Leisten selbst, sichtbar: dunkles Gehäuse, unten zur Bettmitte hin der leuchtende Streifen. Sie werfen keinen
+    // Schatten (das Licht sitzt in ihnen).
+    this.stripModels = [-1, 1].map(side => {
+      const strip = new THREE.Group();
+      const housing = new THREE.Mesh(new THREE.BoxGeometry(14, LED_STRIPS.lengthMm + 6, 9), new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.5, metalness: 0.6 }));
+      const glowingFace = new THREE.Mesh(new THREE.BoxGeometry(7, LED_STRIPS.lengthMm, 1.2), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      glowingFace.position.set(0, 0, -4.8); housing.receiveShadow = true;
+      strip.rotation.y = side * Math.PI / 4;        // 45 Grad nach unten zur Bettmitte geneigt
+      strip.add(housing); strip.add(glowingFace); strip.userData.side = side; scene.add(strip); return strip; });
+    const chamberMaterial = new THREE.MeshStandardMaterial({ color: CHAMBER.colour, roughness: 0.75, metalness: 0.35, side: THREE.BackSide });
+    this.chamber = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), chamberMaterial); this.chamber.receiveShadow = true; scene.add(this.chamber);
+    this.postEffects = new PostEffects(renderer, scene, this.camera);
+    renderer.shadowMap.autoUpdate = false;          // Schatten nur neu, wenn sich am Teil etwas geändert hat (siehe render)
+    scene.add(new THREE.HemisphereLight(0xdfe8f5, 0x1a1c20, 0.12));
     this.moving = new THREE.Group(); scene.add(this.moving);        // Bett und Teil: fahren zusammen nach unten, die Düse bleibt auf ihrer Höhe
     const { nozzle, strand } = buildNozzle(); this.nozzle = nozzle; this.strand = strand; nozzle.visible = false; scene.add(nozzle);
     // gemeinsame Werte fuer das Material der Bahnen und fuer seinen Schattenwurf
-    this.shared = { uProgress: { value: 0 }, uLimit: { value: 0 }, uGlowSpan: { value: 0 }, uPalette: { value: Array.from({ length: 16 }, () => new THREE.Vector3(0.1, 0.6, 0.3)) }, uHot: { value: HOT_COLOUR }, uPixelsPerMillimetreAtOne: { value: 1000 } };
+    this.shared = { uSurface: { value: Array.from({ length: 16 }, () => new THREE.Vector2(0.5, 0)) }, uProgress: { value: 0 }, uLimit: { value: 0 }, uGlowSpan: { value: 0 }, uPalette: { value: Array.from({ length: 16 }, () => new THREE.Vector3(0.1, 0.6, 0.3)) }, uHot: { value: HOT_COLOUR }, uPixelsPerMillimetreAtOne: { value: 1000 }, uRenderPixelsPerScreenPixel: { value: 2 } };
     this.partMaterial = this.buildPartMaterial(); this.partDepthMaterial = this.buildPartDepthMaterial(); this.haloMaterial = this.buildHaloMaterial();
     this.halo = new GlowHalo(renderer);
     // Licht an der Düse: die Glut strahlt die Umgebung warm an. Von Anfang an in der Szene (Stärke 0), sonst müssten beim
@@ -212,10 +426,18 @@ export class RealisticView {
     const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.58, metalness: 0.0, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide });      // beide Seiten: Die Dreiecke der Bahnkörper haben keine einheitliche Umlaufrichtung
     material.onBeforeCompile = shader => { Object.assign(shader.uniforms, this.shared);
       shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", "#include <common>\nattribute float progress; attribute float filament; attribute vec3 profile; uniform vec3 uPalette[16]; varying float vProgress; varying vec3 vProfile; varying vec3 vFilamentColour;")
-        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvProgress = progress; vProfile = profile; vFilamentColour = uPalette[int(filament + 0.5)];");
+        .replace("#include <common>", "#include <common>\n" + window.strandShared.glsl + "\nuniform vec3 uPalette[16]; uniform vec2 uSurface[16]; varying float vProgress; varying vec3 vProfile; varying vec3 vFilamentColour; varying vec2 vSurface; varying float vStrandHeight;")
+        // Flächenrichtung je Ecke aus dem Profil: an den Flanken waagerecht nach außen, in der Mitte der Oberseite nach oben.
+        // three.js versetzt damit jeden Punkt beim Nachschlagen in den Schattenkarten (normalBias), damit eine Fläche sich
+        // nicht selbst beschattet. (21.12.2026 kurz für alle Ecken "nach oben": Senkrechte Wände wurden dann nach oben
+        // statt nach außen versetzt und beschatteten sich in schrägen Streifen nach dem Raster der Schattenkarte selbst.)
+        // Die Beleuchtung selbst rechnet der Fragment-Shader aus dem Profil.
+        .replace("#include <beginnormal_vertex>", "computeStrand(position);\nvec3 objectNormal = length(strandProfile.xy) > 0.5 ? vec3(strandProfile.xy, 0.0) : vec3(0.0, 0.0, 1.0);")
+        .replace("#include <begin_vertex>", "vec3 transformed = strandPosition; vProgress = strandProgressValue; vProfile = strandProfile; vStrandHeight = strandPosition.z;\nint filamentIndex = int(mod(strandD.w, 32.0) + 0.5); vFilamentColour = uPalette[filamentIndex]; vSurface = uSurface[filamentIndex];");
       shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", "#include <common>\nuniform float uProgress, uLimit, uGlowSpan, uPixelsPerMillimetreAtOne; uniform vec3 uHot; varying float vProgress; varying vec3 vProfile; varying vec3 vFilamentColour;" + GLOW_GLSL)
+        .replace("#include <common>", "#include <common>\nuniform float uProgress, uLimit, uGlowSpan, uPixelsPerMillimetreAtOne, uRenderPixelsPerScreenPixel; uniform vec3 uHot; varying float vProgress; varying vec3 vProfile; varying vec3 vFilamentColour; varying vec2 vSurface; varying float vStrandHeight;" + GLOW_GLSL)
+        .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = vSurface.x;")
+        .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = vSurface.y;")
         .replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\nif (vProgress >= uLimit) discard;")
         .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = vFilamentColour;")
         .replace("#include <normal_fragment_begin>", `
@@ -226,8 +448,16 @@ export class RealisticView {
           // Wie viele Bildpunkte eine 0,2 mm hohe Bahn an genau dieser Stelle einnimmt, aus ihrem eigenen Abstand zur Kamera.
           // (Bis 21.12.2026 galt für das ganze Bild der Abstand zum Blickpunkt. Der wandert beim Zoomen auf den
           // Mauszeiger, also flimmerten weiter hinten liegende Flächen je nach Weg, auf dem man hingezoomt hatte.)
-          float strandPixels = 0.2 * uPixelsPerMillimetreAtOne / max(vViewPosition.z, 0.001);
-          float detail = clamp((strandPixels - 2.0) / 3.0, 0.0, 1.0);
+          // Dazu, wie hoch eine Bahn im Bild wirklich erscheint: Auf eine Wand, die man schräg sieht, werden die Lagen gestaucht.
+          // Gemessen über die Änderung der Höhe von Bildpunkt zu Bildpunkt. (Bis 22.12.2026 nur aus dem Abstand: Beim schrägen
+          // Blick auf eine Innenwand blieben dann scharfe Rillen unter einem Bildpunkt, das gab starkes Moiré.)
+          // Gezählt in Punkten des feinen, ruhenden Bilds (doppelt so fein wie der Bildschirm), auch während gedreht wird:
+          // So sieht das Teil in Bewegung genauso aus wie danach. (22.12.2026 kurz in den tatsächlich gerechneten Punkten:
+          // kein Moiré beim Drehen, aber die Rillen verschwanden dann, und das Teil wirkte beim Drehen heller und flacher.)
+          // Volle Rillen ab 12 Punkten je Lage, ganz weich unter 5.
+          float heightPerPixel = length(vec2(dFdx(vStrandHeight), dFdy(vStrandHeight))) * uRenderPixelsPerScreenPixel / 2.0;
+          float strandPixels = min(0.2 * uPixelsPerMillimetreAtOne * 2.0 / max(vViewPosition.z, 0.001), 0.2 / max(heightPerPixel, 0.00001));
+          float detail = clamp((strandPixels - 5.0) / 7.0, 0.0, 1.0);
           float tilt = upShare > 0.999 ? 1.5708 - smoothstep(0.84, 1.0, across) * 0.55 : (2.0 * upShare - 1.0) * 0.62;
           vec3 nearNormal = vec3(crossDirection * cos(tilt), sin(tilt));
           // Fern: Eine Bahn ist schmaler als ein Bildpunkt. Helle Oberseite neben dunkler Flanke ergäbe dann Wellenmuster
@@ -246,7 +476,7 @@ export class RealisticView {
   }
   buildHaloMaterial() {
     return new THREE.ShaderMaterial({ uniforms: this.shared, side: THREE.DoubleSide,
-      vertexShader: "attribute float progress; varying float vProgress; void main() { vProgress = progress; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+      vertexShader: window.strandShared.glsl + "\nvarying float vProgress; void main() { computeStrand(position); vProgress = strandProgressValue; gl_Position = projectionMatrix * modelViewMatrix * vec4(strandPosition, 1.0); }",
       fragmentShader: "uniform float uProgress, uLimit, uGlowSpan; varying float vProgress;" + GLOW_GLSL + `
         void main() { if (vProgress >= uLimit) discard; float heat = glowHeat(vProgress, uProgress, uGlowSpan);
           gl_FragColor = vec4(glowColour(heat) * heat * 1.4, 1.0); }` });
@@ -254,61 +484,69 @@ export class RealisticView {
   buildGhostMaterial() {
     const material = new THREE.MeshBasicMaterial({ color: 0x9aa6b2, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide });
     material.onBeforeCompile = shader => { shader.uniforms.uProgress = this.shared.uProgress;
-      shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nattribute float progress; varying float vProgress;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvProgress = progress;");
+      shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\n" + window.strandShared.glsl + "\nvarying float vProgress;").replace("#include <begin_vertex>", "computeStrand(position); vec3 transformed = strandPosition; vProgress = strandProgressValue;");
       shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uProgress; varying float vProgress;").replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\nif (vProgress < uProgress) discard;"); };
     return material;
   }
   buildPartDepthMaterial() {
     const material = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
     material.onBeforeCompile = shader => { shader.uniforms.uProgress = this.shared.uLimit;      // Schatten wirft, was gezeichnet wird
-      shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nattribute float progress; varying float vProgress;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvProgress = progress;");
+      shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\n" + window.strandShared.glsl + "\nvarying float vProgress;").replace("#include <begin_vertex>", "computeStrand(position); vec3 transformed = strandPosition; vProgress = strandProgressValue;");
       shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uProgress; varying float vProgress;").replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\nif (vProgress >= uProgress) discard;"); };
     return material;
   }
-  // Bahnkörper aus den Feldern des Viewers übernehmen (ohne sie zu kopieren)
+  // Bahnkörper aus den Instanzdaten des Viewers übernehmen (ohne sie zu kopieren): je Form (Stück, Bogen, Ende) ein Netz
+  // aus Grundmodell und Instanzen, den Strang baut STRAND_GLSL (index.html) in jedem Material.
   adoptGeometry(viewer) {
-    const arrays = viewer.solidArrays;
-    if (this.part) { this.moving.remove(this.part); this.moving.remove(this.ghost); this.part.geometry.dispose(); this.part = this.ghost = null; }
+    const strands = viewer.strands;
+    (this.partMeshes || []).concat(this.ghostMeshes || []).forEach(mesh => this.moving.remove(mesh));
+    (this.partMeshes || []).forEach(mesh => mesh.geometry.dispose());
+    this.partMeshes = this.ghostMeshes = null;
     if (this.bed) { this.moving.remove(this.bed); this.bed.userData.dispose(); this.bed = null; }
-    this.adoptedArrays = arrays; this.adoptedProgress = null;
-    if (!arrays) return;
-    const geometry = new THREE.BufferGeometry(), interleaved = new THREE.InterleavedBuffer(arrays.geometry, 6);
-    geometry.setAttribute("position", new THREE.InterleavedBufferAttribute(interleaved, 3, 0));
-    geometry.setAttribute("profile", new THREE.InterleavedBufferAttribute(interleaved, 3, 3));
-    geometry.setAttribute("filament", new THREE.BufferAttribute(arrays.cornerFilaments, 1));
-    geometry.setIndex(new THREE.BufferAttribute(arrays.indices, 1));
-    // Die Dreiecke stehen in Druckreihenfolge. firstIndexOfSection[n] = Stelle im Index-Feld, ab der Querschnitt n vorkommt:
-    // Damit wird nur gezeichnet, was schon gedruckt sein kann, statt bei jedem Bild alle Dreiecke zu verwerfen.
-    const sectionCount = arrays.geometry.length / 30, firstIndexOfSection = new Uint32Array(sectionCount + 1); let nextSection = 0;
-    for (let i = 0; i < arrays.indices.length && nextSection < sectionCount; i++) { const section = Math.floor(arrays.indices[i] / 5); while (nextSection <= section) firstIndexOfSection[nextSection++] = i - (i % 3); }
-    while (nextSection <= sectionCount) firstIndexOfSection[nextSection++] = arrays.indices.length;
-    this.firstIndexOfSection = firstIndexOfSection; this.sectionCount = sectionCount;
+    this.adoptedStrands = strands; this.adoptedProgressVersion = null;
+    if (!strands) return;
     const [minX, minY, maxX, maxY] = viewer.model.bbox, height = viewer.model.height || 1;
-    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3((minX + maxX) / 2, (minY + maxY) / 2, height / 2), Math.hypot(maxX - minX, maxY - minY, height) / 2 + 5);
-    const part = this.part = new THREE.Mesh(geometry, this.partMaterial); part.customDepthMaterial = this.partDepthMaterial;
-    part.castShadow = true; part.receiveShadow = true; part.frustumCulled = false; this.moving.add(part);
-    // Vorschau "durchsichtig": der noch nicht gedruckte Teil blass und durchscheinend, aus derselben Geometrie
-    const ghost = this.ghost = new THREE.Mesh(geometry, this.ghostMaterial || (this.ghostMaterial = this.buildGhostMaterial()));
-    ghost.frustumCulled = false; ghost.renderOrder = 1; ghost.visible = false; this.moving.add(ghost);
+    const sphere = new THREE.Sphere(new THREE.Vector3((minX + maxX) / 2, (minY + maxY) / 2, height / 2), Math.hypot(maxX - minX, maxY - minY, height) / 2 + 5);
+    const baseMeshes = window.strandShared.baseMeshes(), floats = window.strandShared.floats;
+    const geometries = strands.shapes.map((shape, index) => { const geometry = new THREE.InstancedBufferGeometry();
+      geometry.setAttribute("position", new THREE.BufferAttribute(baseMeshes[index].vertices, 3)); geometry.setIndex(new THREE.BufferAttribute(baseMeshes[index].indices, 1));
+      const interleaved = new THREE.InstancedInterleavedBuffer(shape.data, floats);
+      ["strandA", "strandB", "strandC", "strandD"].forEach((name, part) => geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(interleaved, 4, part * 4)));
+      const progress = new THREE.InstancedBufferAttribute(shape.progress, 2); progress.setUsage(THREE.DynamicDrawUsage); geometry.setAttribute("strandProgress", progress);
+      geometry.instanceCount = shape.count; geometry.boundingSphere = sphere.clone(); return geometry; });
+    this.partMeshes = geometries.map(geometry => { const mesh = new THREE.Mesh(geometry, this.partMaterial); mesh.customDepthMaterial = this.partDepthMaterial;
+      mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false; this.moving.add(mesh); return mesh; });
+    // Vorschau "durchsichtig": der noch nicht gedruckte Teil blass und durchscheinend, aus denselben Instanzen
+    this.ghostMeshes = geometries.map(geometry => { const mesh = new THREE.Mesh(geometry, this.ghostMaterial || (this.ghostMaterial = this.buildGhostMaterial()));
+      mesh.frustumCulled = false; mesh.renderOrder = 1; mesh.visible = false; this.moving.add(mesh); return mesh; });
     // Druckplatte so, wie sie im Slicer gewählt wurde
     this.bed = buildBed(viewer.groundRect, viewer.model.conditions && viewer.model.conditions.bed_type); this.moving.add(this.bed);
     this.bed.userData.redraw = () => viewer.draw();
   }
   // viewer.draw() ruft das statt der eigenen Zeichnung auf. frame: Kamera und Bettversatz, wie der Viewer sie gerechnet hat.
   render(viewer, frame) {
-    if (viewer.solidArrays !== this.adoptedArrays) this.adoptGeometry(viewer);
-    if (!this.part) return false;
-    if (viewer.solidCornerProgress !== this.adoptedProgress) {       // Zeiten nachgeregelt: Fortschrittswerte je Ecke erneuern
-      this.adoptedProgress = viewer.solidCornerProgress; this.part.geometry.setAttribute("progress", new THREE.BufferAttribute(this.adoptedProgress, 1)); }
+    if (viewer.strands !== this.adoptedStrands) this.adoptGeometry(viewer);
+    if (!this.partMeshes) return false;
+    if (viewer.strandProgressVersion !== this.adoptedProgressVersion) {       // Zeiten nachgeregelt: Fortschrittswerte der Instanzen neu hochladen
+      this.adoptedProgressVersion = viewer.strandProgressVersion; this.partMeshes.forEach(mesh => { mesh.geometry.attributes.strandProgress.needsUpdate = true; }); }
     const canvas = this.canvas, renderer = this.renderer; let pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
     const width = viewer.canvas.clientWidth, height = viewer.canvas.clientHeight; if (!width || !height) return false;
-    // Aus der Ferne das Bild feiner rechnen, als es gezeigt wird; der Browser verkleinert es wieder und glättet dabei
-    // Maßstab: Bildpunkte je Millimeter in einem Millimeter Abstand, und daraus die Feinheit an der fernsten Stelle des Teils
+    // Maßstab: Bildschirmpunkte je Millimeter in einem Millimeter Abstand (für das Bahnprofil, siehe buildPartMaterial)
     const displayedHeight = height * pixelRatio, pixelsPerMillimetreAtOne = displayedHeight / (2 * Math.tan(viewer.fieldOfView / 2));
-    const farthest = Math.hypot(frame.eyePosition[0] - viewer.homeCenter[0], frame.eyePosition[1] - viewer.homeCenter[1], frame.eyePosition[2] - viewer.homeCenter[2] - frame.bedOffsetZ) + viewer.radius;
-    const detailAtFarthest = Math.max(0, Math.min(1, (0.2 * pixelsPerMillimetreAtOne / farthest - 2) / 3));
     this.shared.uPixelsPerMillimetreAtOne.value = pixelsPerMillimetreAtOne;
-    if (detailAtFarthest < 0.6) pixelRatio = Math.round(pixelRatio * Math.min(2, 4096 / Math.max(width * pixelRatio, height * pixelRatio, 1)) * 4) / 4;
+    // Doppelt so fein rechnen, wie gezeigt wird (bis zur Grenze von 4096 Bildpunkten); der Browser verkleinert es
+    // und glättet dabei. Bis 21.12.2026 nur aus der Ferne: Die Schwelle lag mitten im üblichen Blickbereich, und beim
+    // Schwenken und Zoomen sprangen alle in Bildpunkten gemessenen Wirkungen (Unschärfe, Lichthof, Kontaktschatten).
+    // Solange die Kamera bewegt wird (Drehen, Zoomen, Verschieben), nur einfach fein; eine Viertelsekunde nach der
+    // letzten Bewegung kommt das feine Bild (seit 22.12.2026: beim Drehen 16 statt 38 ms je Bild, wenn man nah dran ist).
+    const cameraKey = [...frame.eyePosition, ...viewer.center, viewer.fieldOfView, width, height].map(value => value.toFixed(3)).join(), drawTime = performance.now();
+    if (cameraKey !== this.cameraKey) { if (this.cameraKey !== undefined) this.cameraMovedAt = drawTime; this.cameraKey = cameraKey; }
+    const isMoving = drawTime - (this.cameraMovedAt || -1e9) < 250;
+    if (isMoving) { clearTimeout(this.sharpTimer); this.sharpTimer = setTimeout(() => viewer.draw(), 260); }
+    const screenPixelRatio = pixelRatio;
+    pixelRatio = Math.round(pixelRatio * Math.min(isMoving ? 1 : 2, 4096 / Math.max(width * pixelRatio, height * pixelRatio, 1)) * 4) / 4;
+    const pixelsPerScreenPixel = pixelRatio / screenPixelRatio;      // gerechnete Bildpunkte je Bildschirmpunkt
+    this.shared.uRenderPixelsPerScreenPixel.value = pixelsPerScreenPixel;
     // genau über die bisherige Fläche legen (sie wechselt Ort und Größe, wenn Kamerabild und Ansicht getauscht werden)
     const base = viewer.canvas, placement = [base.offsetLeft, base.offsetTop, width, height, pixelRatio].join();
     if (this.placement !== placement) { this.placement = placement; const baseStyle = getComputedStyle(base);
@@ -317,40 +555,84 @@ export class RealisticView {
     const camera = this.camera; camera.fov = viewer.fieldOfView * 180 / Math.PI; camera.aspect = width / height; camera.near = frame.near; camera.far = frame.far;
     camera.position.set(...frame.eyePosition); camera.lookAt(...viewer.center); camera.updateProjectionMatrix();
     // Farben: Tabelle des Viewers (dort für den dunklen Grund etwas angehoben) zurück auf die echte Farbe, dann in den
-    // Farbraum, in dem das Licht gerechnet wird
+    // Farbraum, in dem das Licht gerechnet wird. Jeder Kanal streut mindestens 4 % des Lichts (seit 22.12.2026; vorher
+    // etwa 0,1 %): Echtes schwarzes Filament ist eher dunkelgrau. Fast ganz schwarz zeigte es nur noch Spiegelungen,
+    // und die hängen vom Blickwinkel ab - beim Drehen wurde ein schwarzes Teil um die Hälfte heller und dunkler.
     const palette = this.shared.uPalette.value, colour = this._colour || (this._colour = new THREE.Color());
-    for (let i = 0; i < 16; i++) { colour.setRGB(...[0, 1, 2].map(channel => Math.max(0.015, (viewer.palette[i * 3 + channel] - 0.09) / 0.91)), THREE.SRGBColorSpace); palette[i].set(colour.r, colour.g, colour.b); }
+    for (let i = 0; i < 16; i++) { colour.setRGB(...[0, 1, 2].map(channel => Math.max(0.015, (viewer.palette[i * 3 + channel] - 0.09) / 0.91)), THREE.SRGBColorSpace);
+      palette[i].set(Math.max(0.04, colour.r), Math.max(0.04, colour.g), Math.max(0.04, colour.b)); }
     const progress = viewer.estimatedProgress; this.shared.uProgress.value = progress; this.shared.uGlowSpan.value = frame.glowSpan;
     const preview = viewer.preview; this.shared.uLimit.value = preview === "voll" ? 1e9 : progress;      // Vorschau "voll": das ganze Teil, genau wie gedruckt
-    // nur den Teil des Index-Felds zeichnen, der schon gedruckt sein kann (erster Querschnitt jenseits des Stands, per Halbierung)
-    const cornerProgress = this.adoptedProgress; let low = 0, high = this.sectionCount;
-    while (low < high) { const middle = (low + high) >> 1; if (cornerProgress[middle * 5] < progress) low = middle + 1; else high = middle; }
-    const printedEnd = this.firstIndexOfSection[Math.min(this.sectionCount, low + 12)];
-    // Mit Vorschau alle Dreiecke: Teil und blasser Rest teilen sich die Geometrie, jeder verwirft im Shader, was nicht seins ist
-    this.part.geometry.setDrawRange(0, preview ? Infinity : printedEnd);
-    this.ghost.visible = preview === "durchsichtig";
+    // Teil und blasser Rest teilen sich die Instanzen, jeder verwirft im Shader, was nicht seins ist
+    this.ghostMeshes.forEach(mesh => { mesh.visible = preview === "durchsichtig"; });
     this.moving.position.z = frame.bedOffsetZ;
     // Vorschau "voll" zeigt das fertige Teil, ohne Düse
     if (viewer.nozzlePosition && viewer.preview !== "voll") { this.nozzle.visible = true; this.nozzle.position.set(viewer.nozzlePosition[0], viewer.nozzlePosition[1], viewer.nozzlePosition[2] + frame.bedOffsetZ);
       const strandColour = palette[viewer.filamentAtProgress(progress)]; this.strand.material.color.setRGB(strandColour.x, strandColour.y, strandColour.z); }
     else this.nozzle.visible = false;
-    // Schatten: Ausschnitt wie in der Ansicht "Körper" - der sichtbare Bereich plus so weit, wie ein Schatten hineinfallen kann
-    const radius = viewer.radius, lightDirection = viewer.lightDirection, layers = viewer.layers;
-    const printedTopZ = layers[Math.min(layers.length - 1, Math.max(0, Math.floor(progress)))].z || 0;
-    const shadowReach = printedTopZ * Math.hypot(lightDirection[0], lightDirection[1]) / lightDirection[2];
-    const shadowHalfSize = Math.min(radius * 1.6, Math.max(frame.distance * 0.9, 6) + shadowReach * 1.1 + 2);
-    const sun = this.sun, [centerX, centerY, centerZ] = viewer.center;
-    sun.position.set(centerX + lightDirection[0] * radius * 3, centerY + lightDirection[1] * radius * 3, centerZ + lightDirection[2] * radius * 3); sun.target.position.set(centerX, centerY, centerZ);
-    const shadowCamera = sun.shadow.camera;
-    shadowCamera.left = shadowCamera.bottom = -shadowHalfSize; shadowCamera.right = shadowCamera.top = shadowHalfSize; shadowCamera.near = radius * 0.5; shadowCamera.far = radius * 6; shadowCamera.updateProjectionMatrix();
-    // Toleranz passend zur Größe eines Bildpunkts der Schattenkarte, sonst wirft eine Fläche Streifen auf sich selbst
-    sun.shadow.bias = -Math.max(0.0008, 5.0 * (2 * shadowHalfSize / 4096) / (radius * 5.5)) * (1 + 4 * (1 - detailAtFarthest)); sun.shadow.radius = 3;
-    const glowing = frame.glowSpan > 0 && !!viewer.nozzlePosition;
+    // LED-Leisten: fest am Gehäuse. Die Düse steht in dieser Ansicht still, das Bett fährt; die Leisten stehen also immer
+    // gleich hoch, nämlich LED_STRIPS.heightMm über der Stelle, an der das Bett bei Z 0 ist (= Höhe der Düse bei Schicht 0).
+    const [bedMinX, bedMinY, bedMaxX, bedMaxY] = viewer.groundRect, bedMiddleY = (bedMinY + bedMaxY) / 2;
+    const isBedSlinger = /\bA1\b/i.test((viewer.model.conditions && viewer.model.conditions.printer_model) || "");
+    const stripZ = (isBedSlinger ? 0 : (viewer.model.height || 0)) + LED_STRIPS.heightMm;
+    for (const light of this.stripLights) { const { side, index } = light.userData, count = LED_STRIPS.lightsPerStrip;
+      const x = side < 0 ? bedMinX - LED_STRIPS.besideBedMm : bedMaxX + LED_STRIPS.besideBedMm;
+      const y = bedMiddleY + (count > 1 ? (index / (count - 1) - 0.5) * LED_STRIPS.lengthMm : 0);
+      // quer zur Leiste versetzt, abwechselnd nach außen-unten und innen-oben, in der um 45 Grad geneigten Fläche der Leiste
+      const across = (index % 2 ? -0.5 : 0.5) * LED_STRIPS.spreadMm * Math.SQRT1_2;
+      light.position.set(x + across, y, stripZ - side * across);
+      light.target.position.set(x - side * 200, y, stripZ - 200); light.target.updateMatrixWorld();      // 45 Grad nach unten, zur Bettmitte hin
+      light.intensity = LED_STRIPS.intensity / count; }
+    for (const strip of this.stripModels) strip.position.set(strip.userData.side < 0 ? bedMinX - LED_STRIPS.besideBedMm : bedMaxX + LED_STRIPS.besideBedMm, bedMiddleY, stripZ + 4.5);
+    // Schatten neu, wenn das Teil gewachsen ist, das Bett sich bewegt hat oder die Vorschau wechselt - aber höchstens alle
+    // 100 ms. Beim Drehen und Zoomen bleiben sie, wie sie sind: Sie hängen nicht von der Kamera ab.
+    const shadowKey = [Math.round(progress * 300), frame.bedOffsetZ.toFixed(2), preview, this.nozzle.visible].join(), now = performance.now();
+    if (shadowKey !== this.shadowKey && (now - (this.shadowTime || 0) > 100 || this.shadowKey === undefined || !this.shadowKey.endsWith(preview + "," + this.nozzle.visible))) {
+      renderer.shadowMap.needsUpdate = true; this.shadowKey = shadowKey; this.shadowTime = now; }
+    const glowing = frame.glowSpan > 0 && this.nozzle.visible;      // ohne Düse (Vorschau "voll") auch kein Licht an der Düse
     this.glowLight.intensity = glowing ? 60 : 0;
     if (glowing) this.glowLight.position.set(viewer.nozzlePosition[0], viewer.nozzlePosition[1], viewer.nozzlePosition[2] + frame.bedOffsetZ + 0.8);
-    renderer.render(this.scene, camera);
-    if (glowing) this.halo.render(this.scene, camera, new Map([[this.part, this.haloMaterial]]), [this.ghost], width * pixelRatio, height * pixelRatio);
+    // Innenraum um Bett und Leisten
+    const chamberWidth = bedMaxX - bedMinX + 2 * (LED_STRIPS.besideBedMm + CHAMBER.besideMm), chamberDepth = bedMaxY - bedMinY + CHAMBER.behindMm + CHAMBER.frontMm;
+    const chamberTop = stripZ + CHAMBER.aboveStripMm, chamberBottom = stripZ - LED_STRIPS.heightMm - CHAMBER.travelMm;
+    this.chamber.scale.set(chamberWidth, chamberDepth, chamberTop - chamberBottom);
+    this.chamber.position.set((bedMinX + bedMaxX) / 2, bedMinY - CHAMBER.frontMm + chamberDepth / 2, (chamberTop + chamberBottom) / 2);
+    // Oberfläche je Filament
+    const names = (viewer.model.conditions && viewer.model.conditions.filament_names) || [];
+    this.shared.uSurface.value.forEach((surface, index) => { const look = filamentSurface(names[index]); surface.set(look.roughness, look.metalness); });
+    // Bild mit Kontaktschatten und, wenn gewählt, Kamera-Look; dann der Lichthof
+    // Schärfe des Kamera-Looks: auf dem, was in der Bildmitte zu sehen ist (gemessen in PostEffects.measureFocus). Ersatz:
+    // die Oberseite des Gedruckten, wo die Mitte über dem Teil liegt, sonst das Bett (wie anchorCenterToSurface in index.html).
+    // (Bis 21.12.2026 auf dem Blickpunkt selbst. Den schiebt das Schwenken in der Bildebene auch nach oben in die Luft,
+    // dann lag die Schärfe vor allem, und das ganze Bild war unscharf.) Sie gleitet in etwa einer halben Sekunde dorthin.
+    const eye = frame.eyePosition, look = [0, 1, 2].map(i => viewer.center[i] - eye[i]), lookLength = Math.hypot(...look) || 1;
+    const along = look.map(value => value / lookLength), [partMinX, partMinY, partMaxX, partMaxY] = viewer.model.bbox || [0, 0, 0, 0];
+    const hitAt = planeZ => { const reach = along[2] < -1e-6 ? (planeZ - eye[2]) / along[2] : -1; return reach > 0 ? { reach, x: eye[0] + along[0] * reach, y: eye[1] + along[1] * reach } : null; };
+    let hit = hitAt(viewer.surfaceHeight);
+    if (!hit || hit.x < partMinX || hit.x > partMaxX || hit.y < partMinY || hit.y > partMaxY) hit = hitAt(viewer.bedHeight) || hit;
+    // Seit 21.12.2026 zählt die gemessene Entfernung in der Bildmitte; die Ebene oben ist nur noch Ersatz, bis die erste
+    // Messung da ist (oder wenn die Grafikkarte das Zurücklesen nicht kann). Mit der Ebene allein lag die Schärfe beim
+    // Blick schräg in eine Bohrung in der Luft über dem Loch, 4 mm vor der Kamera statt auf dem Boden 40 mm weiter.
+    const measuredFocus = viewer.cameraLook ? this.postEffects.measuredFocus : null;
+    this.postEffects.onFocusMeasured = () => { if (!this.focusRedraw) this.focusRedraw = requestAnimationFrame(() => { this.focusRedraw = 0; viewer.draw(); }); };
+    const focusTarget = measuredFocus || (hit ? hit.reach : frame.distance), focusNow = performance.now();
+    const focusStep = this.focusTime ? Math.min(1, (focusNow - this.focusTime) / 150) : 1; this.focusTime = focusNow;
+    this.focusDistance = this.focusDistance ? this.focusDistance + (focusTarget - this.focusDistance) * focusStep : focusTarget;
+    if (viewer.cameraLook && Math.abs(this.focusDistance - focusTarget) > focusTarget * 0.005 && !this.focusRedraw)
+      this.focusRedraw = requestAnimationFrame(() => { this.focusRedraw = 0; viewer.draw(); });      // weitergleiten, auch wenn sonst nichts neu gezeichnet wird
+    this.postEffects.render(this.shared.uLimit, this.ghostMeshes, { cameraLook: !!viewer.cameraLook, focusDistance: this.focusDistance, pixelsPerScreenPixel }, this.chamber);
+    const number = (value, digits = 1) => Number(value).toFixed(digits);
+    this.readout.textContent = [
+      `Kamera     ${eye.map(value => number(value)).join(" / ")} mm`,
+      `Blickpunkt ${viewer.center.map(value => number(value)).join(" / ")} mm`,
+      `Abstand ${number(frame.distance)} mm · Zoom ${number(viewer.zoom, 3)}`,
+      `Drehung ${number(viewer.azimuth * 180 / Math.PI)}° · Neigung ${number(viewer.elevation * 180 / Math.PI)}°`,
+      `Schärfe ${number(this.focusDistance)} mm (Ziel ${number(focusTarget)}, ${measuredFocus ? "Bildmitte" : hit ? (hit.reach === hitAt(viewer.surfaceHeight)?.reach ? "Ebene Teil" : "Ebene Bett") : "keine Fläche"})`,
+      `Nah/Fern ${number(camera.near)} / ${number(camera.far, 0)} mm`,
+      `Bild ${canvas.width} × ${canvas.height} · ${number(pixelRatio, 2)}-fach · Fläche ${number(viewer.surfaceHeight)} · Bett ${number(viewer.bedHeight)}`,
+      `Druck ${number(progress, 3)} · Vorschau ${preview || "aus"} · Kamera-Look ${viewer.cameraLook ? "an" : "aus"}`].join("\n");
+    if (glowing) this.halo.render(this.scene, camera, new Map(this.partMeshes.map(mesh => [mesh, this.haloMaterial])), this.ghostMeshes, width * pixelRatio, height * pixelRatio, pixelsPerScreenPixel);
     return true;
   }
-  setShown(isShown) { this.canvas.hidden = !isShown; }
+  setShown(isShown) { this.canvas.hidden = !isShown; const showReadout = isShown && !!this.viewer.showReadout; this.readout.hidden = !showReadout; this.readout.style.display = showReadout ? "" : "none"; }
 }

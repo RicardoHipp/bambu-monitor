@@ -25,7 +25,13 @@ Punkt:    [x, y, tA, segmente, tB, tBd, bahnanfaenge, linienart]   (Zeiten und Z
 import ftplib, io, json, math, os, re, socket, ssl, zipfile
 import numpy as np
 
-MAX_POINTS = 420_000
+# Punkte, die der Browser bekommt. Bis MAX_POINTS wird nur ausgeduennt, was man von aussen nicht sieht (Innenwand,
+# Fuellung); die Aussenwand bleibt fein (VISIBLE_TOLERANCE). Erst ueber MAX_POINTS_HARD wird auch sie groeber.
+# Seit 21.12.2026 baut die Seite die Bahnkoerper als Instanzen auf der Grafikkarte (rund 72 Byte je Instanz statt
+# 575 Byte je Punkt), seitdem gibt es dort keine feste Grenze mehr; die Zeichenzeit waechst aber mit der Punktzahl.
+# Vorher 420 000 fuer alles, weil die Koerper-Ansicht nicht mehr als 450 000 Stuecke schaffte.
+MAX_POINTS = 450_000
+MAX_POINTS_HARD = 1_500_000
 # Maschinenwerte der Bewegungsrechnung. Tempo und Beschleunigung jeder Bewegung stehen im G-Code (F-Wert je Zeile,
 # M204 je Linienart, Achsgrenzen M201/M203). Wie der Drucker von einer Bewegung in die naechste faehrt, regelt eine
 # einzige Regel fuer Ecken und Kurven (siehe _simulate):
@@ -133,6 +139,9 @@ LINE_KIND_FEATURES = ["inner wall", "outer wall", "overhang wall", "sparse infil
                       "support transition", "prime tower", "custom"]
 LINE_KIND_IRONING = LINE_KIND_FEATURES.index("ironing") if "ironing" in LINE_KIND_FEATURES else 7
 LINE_KIND_CUSTOM = LINE_KIND_FEATURES.index("custom")
+# Beim Ausduennen fuer den Browser geschont: die Linienarten, die man am Teil von aussen sieht, und wie fein (mm)
+VISIBLE_LINE_KINDS = [LINE_KIND_FEATURES.index("outer wall"), LINE_KIND_FEATURES.index("overhang wall")]
+VISIBLE_TOLERANCE = 0.008
 _FEATURE_LINE_KIND = dict({name: number for number, name in enumerate(LINE_KIND_FEATURES)},
                           **{"floating vertical shell": 1, "internal bridge": 8})
 
@@ -385,7 +394,9 @@ def _conditions(text):
             "colours": [colour.strip() for colour in setting("filament_colour").split(";")] if setting("filament_colour") else [],
             "bed": _bed_bounds(setting("printable_area")),
             "printer_model": setting("printer_model").strip('"'),
-            "bed_type": setting("curr_bed_type").strip('"')}         # im Slicer gewählte Druckplatte, z. B. "Textured PEI Plate"
+            "bed_type": setting("curr_bed_type").strip('"'),
+            # Name des Filaments je Nummer, z. B. "Bambu PLA Silk @BBL H3C": daraus die Oberfläche in der Ansicht "Realistisch"
+            "filament_names": [name.strip().strip('"') for name in setting("filament_settings_id").split(";")] if setting("filament_settings_id") else []}         # im Slicer gewählte Druckplatte, z. B. "Textured PEI Plate"
 
 
 def _simulate(moves, limits, machine):
@@ -514,7 +525,11 @@ class _PointTable:
                                                           for heights in (layer["zs"] if "zs" in layer else ([0.0] * (len(path) // STRIDE) for path in layer["paths"]))), dtype=float)
         self.kind[segment_rows] = np.fromiter(chain.from_iterable(kinds for layer in layers for kinds in layer["sk"]), dtype=np.int64)
 
-    def thin(self, tolerance):
+    def thin(self, tolerance, visible_tolerance=None):
+        # Was man am Teil von aussen sieht (Aussenwand, Ueberhang-Wand), weicht hoechstens VISIBLE_TOLERANCE ab, egal wie
+        # stark der Rest ausgeduennt werden muss. (Bis 21.12.2026 galt fuer alles dieselbe, schrittweise verdoppelte Grenze;
+        # beim Teelichthalter fiel so auch an der Aussenwand die Haelfte der Punkte weg, ihre Rundungen wurden zu Vielecken,
+        # die in jeder Schicht anders lagen - die Wand sah wellig aus, obwohl der G-Code von Lage zu Lage auf 0,02 mm sauber war.)
         for _ in range(12):
             table, path_of = self.table, self.path_of
             count = len(table)
@@ -530,7 +545,8 @@ class _PointTable:
                 deviation = np.where(chord > 1e-9, np.abs(mid_x * dy - mid_y * dx) / chord, np.hypot(mid_x, mid_y))
             between = (mid_x * dx + mid_y * dy >= 0) & ((x[2:] - x[1:-1]) * dx + (y[2:] - y[1:-1]) * dy >= 0)
             same = (table[1:-1, 7] == table[2:, 7]) & (self.kind[1:-1] == self.kind[2:]) & (np.abs(self.width[1:-1] - self.width[2:]) <= 0.03)
-            candidate = inner.copy(); candidate[1:-1] &= (deviation <= tolerance) & between & same
+            allowed = np.where(np.isin(self.kind[1:-1], VISIBLE_LINE_KINDS), min(tolerance, visible_tolerance or VISIBLE_TOLERANCE), tolerance)
+            candidate = inner.copy(); candidate[1:-1] &= (deviation <= allowed) & between & same
             # von jeder Folge benachbarter Kandidaten nur jeden zweiten nehmen
             position = np.arange(count)
             run_start = np.maximum.accumulate(np.where(candidate & ~np.concatenate(([False], candidate[:-1])), position, 0))
@@ -1019,7 +1035,7 @@ def parse_gcode(text, skip=(), with_marks=False, progress=None, feed_factor=1.0,
 
     # Fuer den Browser ausduennen, falls noetig (aufsummierte Werte bleiben dabei gueltig).
     # Es faellt nur weg, was auf gerader Strecke liegt: ein Punkt, der von der Verbindung seiner Nachbarn hoechstens
-    # `tolerance` abweicht und dieselbe Linienart hat. Ecken und die kurzen Wendestuecke von Fuell-Linien bleiben erhalten -
+    # `tolerance` abweicht (an der Aussenwand hoechstens VISIBLE_TOLERANCE) und dieselbe Linienart hat. Ecken und die kurzen Wendestuecke von Fuell-Linien bleiben erhalten -
     # sonst laufen parallele Linien schraeg ineinander.
     def count():
         return sum(len(path) // STRIDE for layer in layers for path in layer["paths"])
@@ -1030,6 +1046,10 @@ def parse_gcode(text, skip=(), with_marks=False, progress=None, feed_factor=1.0,
         thinning = _PointTable(layers)
         while point_count > MAX_POINTS and tolerance < 0.2:
             point_count = thinning.thin(tolerance); tolerance *= 2
+        # Notfalls (sehr grosse Drucke) auch die Aussenwand staerker
+        visible_tolerance = VISIBLE_TOLERANCE * 2
+        while point_count > MAX_POINTS_HARD and visible_tolerance < 0.4:
+            point_count = thinning.thin(0.2, visible_tolerance); visible_tolerance *= 2
         thinning.write_back(layers)
 
     if xmin > xmax:

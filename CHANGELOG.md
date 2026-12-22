@@ -3,13 +3,28 @@
 Alle Änderungen an Bambu Monitor, die neueste Version zuerst. Unter „Noch nicht veröffentlicht“ steht, was im
 Repository schon enthalten ist, aber noch in keiner Version zum Herunterladen.
 
-## Noch nicht veröffentlicht
+## v0.2.0 – 22.12.2026
 
 ### Neu
 
+- **„Realistisch“ wirkt weniger gerendert:**
+  - Kontaktschatten (GTAO aus three.js): dunkler, wo Flächen eng beieinanderliegen, am Fuß des Teils, in Ecken und
+    unter Überhängen. Nur das Gedruckte zählt, nicht die noch kommenden Schichten.
+  - Innenraum: Wände, Decke und Boden um Bett und Leisten statt schwarzem Nichts; von außen sieht man durch die nahe
+    Wand hinein.
+  - Oberfläche je Filament nach seinem Namen in der Druckdatei: Matte matt, Silk seidig glänzend, Basic leicht
+    glänzend, PETG glatt, CF faserig matt.
+  - Kamera-Look, im Menü ein- und ausschaltbar: Tiefenunschärfe mit der Schärfe auf dem, was in der Bildmitte zu
+    sehen ist (aus der Tiefe gemessen, gleitet beim Drehen und Zoomen nach), dunklerer Bildrand, feines Rauschen.
+    Auch beim Blick schräg in eine Bohrung oder nah heran bleibt das Bild scharf.
+  Dafür liefert der Server fünf weitere Dateien aus three.js aus (web/three-zusatz, MIT-Lizenz).
+- **Licht wie im Drucker in der Ansicht „Realistisch“:** Statt einer schrägen Lampe leuchten zwei LED-Leisten links
+  und rechts neben dem Bett, etwa 15 cm über dem Bett bei Z 0, 20 cm lang und um 45 Grad nach unten geneigt, fest am Gehäuse. Das Teil wirft dadurch
+  weiche Schatten nach beiden Seiten (das Licht der Leisten ist gestreut), die mit dem sinkenden Bett länger werden. Die Leisten sind als Lampen zu sehen. Die
+  Schatten werden nur neu gerechnet, wenn sich am Teil etwas ändert, nicht beim Drehen und Zoomen.
 - **Glut in der Ansicht „Realistisch“:** Frisch Gedrucktes glüht wie flüssiges Eisen, beginnend kräftig rot, über
   tiefrot zu dunkelrot, dann die Filamentfarbe; mit einem Lichthof um das Glühende und einem warmen Licht an der Düse.
-  Die Glut hält dort 12 statt 6 Sekunden. Vorher kam das Glühen in dieser Ansicht nur als blasses Lachsrosa an, weil die
+  Vorher kam das Glühen in dieser Ansicht nur als blasses Lachsrosa an, weil die
   Helligkeitsanpassung von three.js sehr helle Farben zu Weiß hin mischt.
 - **Vorschau in jeder Darstellung:** Das Menü unten rechts in der 3D-Ansicht hat jetzt die Arten Linien, Körper,
   Linientyp und Realistisch und darunter einen Haken „Vorschau“. Mit ihm zeigt jede Art auch den Teil, der noch nicht
@@ -116,6 +131,51 @@ Repository schon enthalten ist, aber noch in keiner Version zum Herunterladen.
 
 ### Behoben
 
+- **Wellige Außenwand bei großen Drucken:** Drucke mit mehr als 420 000 Punkten werden für den Browser ausgedünnt.
+  Das traf bisher alle Linienarten gleich, auch die sichtbare Außenwand: Beim Teelichthalter fiel dort die Hälfte der
+  Punkte weg, die Rundungen wurden zu Vielecken und die Wand sprang von Lage zu Lage um bis zu 0,3 mm, obwohl der G-Code
+  auf 0,07 mm sauber ist. Jetzt weicht die Außenwand höchstens 0,008 mm ab; gespart wird an Innenwand und Füllung
+  (bis 450 000 Punkte). Erst über 1,5 Millionen Punkten wird auch die Außenwand gröber.
+- **„Realistisch“ flüssiger beim Drehen:** Solange die Kamera bewegt wird, rechnet die Ansicht nur einfach statt
+  doppelt so fein; eine Viertelsekunde nach der letzten Bewegung kommt das feine Bild. Beim Teelichthalter braucht die
+  Grafikkarte nah dran beim Drehen 8 statt 38 ms je Bild, im Stillstand 18 statt 38 ms.
+- **Schatten der LED-Leisten in „Realistisch“ neu:** Jede Leiste ist jetzt eine Lampe in ihrer Mitte statt vier
+  einzelner; die Weichheit kommt aus einem Weichzeichnen der Schattenkarte mit gedrehten Proben, die Schattenkarte ist
+  viermal so fein. Das gedruckte Teil empfängt die Schatten jetzt auch selbst, etwa vom Rand eines Bechers auf seine
+  Innenwand, mit sehr weichem Übergang. Vorher warf jede der vier Lampen eine eigene harte Kante, und feine Rillen
+  beschatteten sich fleckig selbst.
+- **Kamerawerte in „Realistisch“ einblendbar:** Im Menü unten rechts schaltet „Kamerawerte anzeigen“ oben links im Bild
+  Kamera, Blickpunkt, Schärfe und Bildgröße ein, etwa für Bildschirmfotos bei der Fehlersuche. Standardmäßig aus.
+- **Schwarzes Filament in „Realistisch“ gleichmäßiger:** Jede Farbe streut jetzt mindestens 4 % des Lichts. Fast ganz
+  schwarz zeigte ein Teil nur noch Spiegelungen, die vom Blickwinkel abhängen; beim Drehen wurde es um die Hälfte heller
+  und dunkler. Jetzt bleibt die Helligkeit beim Drehen nahezu gleich.
+- **Weniger Moiré an schräg gesehenen Wänden in „Realistisch“:** Wie fein die Rillen zwischen den Lagen gezeichnet
+  werden, richtet sich jetzt danach, wie hoch eine Lage im Bild wirklich erscheint, nicht nur nach dem Abstand. Beim
+  schrägen Blick auf eine Wand (etwa in einen Becher hinein) sind die Lagen gestaucht; bisher blieben dort scharfe Rillen
+  unter einem Bildpunkt, das gab Wellenmuster. Beim Drehen und Zoomen gelten dieselben Rillen wie im Stillstand, damit
+  das Teil in Bewegung nicht anders aussieht; dafür kann dort, wo nur einfach fein gerechnet wird, etwas Moiré auftreten.
+- **Körper-Ansicht auch für sehr große Drucke:** Die Bahnkörper (Körper, Linientyp, Realistisch) entstehen jetzt erst
+  auf der Grafikkarte: Je Bahnstück, Eckenbogen und rundem Ende werden nur 16 Zahlen übertragen, den Strang baut die
+  Grafikkarte beim Zeichnen. Vorher lagen für jeden Punkt fertige Dreiecke im Speicher. Beim Teelichthalter belegen
+  die Bahnkörper 45 statt rund 270 MB Grafikspeicher, der Aufbau dauert unter 0,3 statt 0,5 s. Die feste Grenze von 450 000
+  Stücken, über der die Körper-Ansicht leer blieb, fällt weg. Eckenbögen erst ab 20 Grad Knick
+  (vorher 10), darunter gehen die Stücke auf Gehrung ineinander über; der Unterschied an der Außenkante liegt unter
+  0,002 mm.
+- **Harte schwarze Striche auf einzelnen Linien in „Realistisch“:** Die Kontaktschatten rechneten mit der kantigen
+  Form der Bahn-Stränge statt mit ihrer gerundeten. Stand eine Strangflanke fast quer zum Blick, wurde die Linie schwarz;
+  schon eine kleine Drehung ließ die Striche kommen und gehen. Jetzt nehmen sie dieselbe gerundete Form wie die
+  Beleuchtung, der Schatten am Fuß des Teils bleibt.
+- **Verschieben, Drehen und Zoomen aus der Nähe wirkten kaum:** Der Blickpunkt, um den gedreht wird und nach dem
+  sich die Mauswege richten, lag auf der Höhe der obersten Schicht. Beim Blick schräg von oben, knapp über dieser Höhe,
+  saß er dadurch weniger als 1 mm vor der Kamera, obwohl die sichtbare Fläche fast 5 cm weit weg war. Ein Mausweg
+  bewegte das Bild dann nur um ein paar Pixel. Jetzt liegt der Blickpunkt auf der ersten Bahn, die der Blick durch
+  die Bildmitte trifft, sonst auf dem Bett; 100 Pixel Mausweg verschieben das Bild wieder um 100 Pixel. Gilt für
+  alle Darstellungen.
+- **Kleine Beulen an gerundeten Kanten im Körper, alle paar Schichten:** Der Slicer setzt neben manche Ecke einen
+  Zwischenpunkt, der genau auf der Geraden liegt und von Schicht zu Schicht weiterwandert. Lag er nur 0,1 mm neben der
+  Ecke, blieb für die Rundung kein Platz und die Ecke stand spitz vor. Die Rundung misst ihren Platz jetzt bis zum
+  nächsten echten Knick, solche Punkte im Bogen bekommen keinen eigenen Querschnitt mehr. Gilt für Körper, Linientyp
+  und Realistisch.
 - **Animation pendelte bei jedem Schichtwechsel:** Der Drucker meldet den Schichtwechsel, bevor die Düse dort
   ankommt. Die Uhr bekam trotzdem den Schichtbeginn als Sollwert, hielt sich für zurück, holte auf und ließ sich
   wieder fallen. Bei kurzen Schichten war das als ständiges Auf und Ab zu sehen. Am Schichtwechsel lag die Uhr im

@@ -168,6 +168,7 @@
   .modeMenu button.modeItem.on { background:rgba(51,140,237,.28); font-weight:600; }
   .modeMenu hr { border:0; border-top:1px solid rgba(255,255,255,.14); margin:6px 2px; }
   .modeMenu label.previewToggle { display:flex; align-items:center; gap:8px; padding:6px 10px; cursor:pointer; }
+  .modeMenu label.previewToggle[hidden] { display:none; }
   .modeMenu label.previewToggle input { width:16px; height:16px; margin:0; accent-color:#338ced; }
   .modeMenu .previewKind { display:flex; gap:4px; padding:2px 6px 4px; }
   .modeMenu .previewKind button { flex:1; min-height:0; padding:5px 0; border-radius:7px; border:1px solid rgba(255,255,255,.2); background:none; color:var(--text); font:inherit; font-size:13px; cursor:pointer; }
@@ -705,6 +706,8 @@ function render(appState) {
               <button type="button" class="modeItem" data-mode="real" title="Wie der Körper, mit Material, Glanz, weichem Schatten und sichtbaren Schichtrillen (braucht mehr Rechenleistung)">Realistisch</button>
               <hr><label class="previewToggle" title="Den noch nicht gedruckten Teil zeigen"><input type="checkbox">Vorschau</label>
               <div class="previewKind"><button type="button" data-kind="durchsichtig" title="Der Rest blass und durchscheinend">durchsichtig</button><button type="button" data-kind="voll" title="Der Rest genau so, wie er gedruckt aussehen wird: das fertige Teil">voll</button></div>
+              <label class="previewToggle lookToggle" title="Nur bei „Realistisch“: Tiefenunschärfe mit der Schärfe dort, wo man hinschaut, dunklerer Bildrand und feines Rauschen wie bei einer Kamera"><input type="checkbox">Kamera-Look</label>
+              <label class="previewToggle readoutToggle" title="Nur bei „Realistisch“: Kamera, Blickpunkt, Schärfe und Bildgröße oben links im Bild, zur Fehlersuche"><input type="checkbox">Kamerawerte anzeigen</label>
             </div><div class="pip" hidden><button class="camX" hidden title="Kamera ausschalten" aria-label="Kamera ausschalten">×</button></div>
             <button class="swap" hidden title="Kamerabild und 3D-Ansicht tauschen" aria-label="Kamerabild und 3D-Ansicht tauschen">⇄</button></div></div>
         <div class="cam"></div>
@@ -747,6 +750,8 @@ function render(appState) {
       modeMenu.querySelectorAll(".modeItem").forEach(item => item.onclick = () => { setDisplay({ mode: item.dataset.mode }); closeModeMenu(); });
       modeMenu.querySelector(".previewToggle input").onchange = event => setDisplay({ preview: event.target.checked });
       modeMenu.querySelectorAll(".previewKind button").forEach(button => button.onclick = () => setDisplay({ previewKind: button.dataset.kind }));
+      modeMenu.querySelector(".lookToggle input").onchange = event => setDisplay({ cameraLook: event.target.checked });
+      modeMenu.querySelector(".readoutToggle input").onchange = event => setDisplay({ showReadout: event.target.checked });
       printersRoot.appendChild(printerElement); markDisplay();
     }
     const stateClass = printer.state === "RUNNING" ? "run" : (printer.state === "FAILED" || printer.state === "PAUSE") ? "warn" : "";
@@ -853,6 +858,168 @@ const LINE_KIND_CUSTOM = 16;
 // Modelle, die der Server vor dieser Ansicht berechnet hat, kennen nur die grobe Linienart der Zeitrechnung (Stelle in
 // "types": Außenwand, Innenwand, Füllung, Massive Füllung, Deckfläche, Brücke, Lückenfüllung, Stützen, Sonstiges).
 const COARSE_TYPE_TO_LINE_KIND = [1, 0, 3, 4, 5, 8, 9, 12, LINE_KIND_CUSTOM];
+const GLOW_SECONDS = 6;      // so lange glüht frisch Gedrucktes nach, in allen Ansichten
+// ---- Bahnkörper als Instanzen (seit 21.12.2026; vorher fertige Dreiecke für jeden Querschnitt, rund 575 Byte je Punkt,
+// deshalb mussten große Drucke stark ausgedünnt werden). Je Bahnstück, Eckenbogen und Bahnende werden nur 16 Zahlen
+// gespeichert; den Strang daraus baut die Grafikkarte beim Zeichnen aus einem kleinen Grundmodell (STRAND_GLSL).
+// Dieselben Daten zeichnen die Ansichten Körper, Linientyp und Realistisch (realistisch.js).
+//
+// Drei Formen (dritte Zahl im Grundmodell):
+//  0 Stück von Punkt zu Punkt. An einem Ende entweder auf Gehrung mit dem Nachbarstück (flacher Knick), oder um die
+//    Reichweite des Eckenbogens gekürzt, oder gerade abgeschnitten (dort sitzt ein rundes Ende).
+//  1 Eckenbogen an einem Knick ab 20 Grad: kleiner Bogen vom gekürzten Ende davor zum gekürzten Anfang danach
+//    (im echten Druck verschleift das Material die Ecke).
+//  2 Rundes Bahnende (am Anfang und Ende jeder Bahn und an Kehren über 155 Grad): Das Material kommt aus einer runden
+//    Düse, der Strang läuft in drei schmaler werdenden Stufen auf einem Halbkreis aus.
+// Je Instanz 16 Zahlen (strandA..D), dazu der Fortschrittswert an beiden Enden (strandProgress, ändert sich bei jeder
+// Nachregelung der Zeiten):
+//  Stück:  A = Anfang x,y, Ende x,y   B = Punkt davor x,y, Punkt danach x,y (für die Gehrung)
+//          C = Oberkante am Anfang, am Ende, Breite am Anfang, Höhe   D = Kürzung am Anfang, am Ende, Kennung + 8 * Breite am Ende in µm, Farbe
+//  Bogen:  A = Eckpunkt x,y, Richtung davor x,y   B = Richtung danach x,y, 0, 0   C = Oberkante, Oberkante, Breite, Höhe
+//          D = Reichweite, 0, Kennung, Farbe
+//  Ende:   A = Endpunkt x,y, Richtung der Bahn x,y   B = -1 am Anfang / +1 am Ende, 0, 0, 0   C, D wie beim Bogen
+// Kennung: 1 = Gehrung am Anfang, 2 = Gehrung am Ende, 4 = Brücke (Querschnitt bis zur Breite nach unten, oben schmaler).
+// Breite an einem Knick: Mittel der beiden Stücke, wie bis 21.12.2026 der gemeinsame Querschnitt dort. Mit der eigenen
+// Breite je Stück (die schwankt um Tausendstel) bekam jeder Übergang eine winzige Stufe, die als senkrechter Strich auffiel.
+// Farbe: Filament + 32 * Linientyp.
+const STRAND_FLOATS = 16;
+const STRAND_GLSL = `
+attribute vec4 strandA, strandB, strandC, strandD; attribute vec2 strandProgress;
+vec3 strandPosition; vec3 strandProfile; float strandProgressValue;
+// Ecke des Querschnitts an point: across = Einheitsvektor quer zur Bahn (nach links). strandProfile: Richtung quer zur Bahn
+// (Länge = Lage zwischen Mitte und Kante) und ob die Ecke oben (1) oder unten (0) liegt - daraus rechnet die Beleuchtung
+// das gerundete Profil. Die Oberkanten liegen um sink tiefer als die Mitte (flaches Dach): Wo sich Nachbarbahnen
+// überlappen, schneiden sie sich so in einer festen Linie statt zu flimmern.
+void strandCorner(vec2 point, vec2 across, float width, float halfWidth, float top, float corner) {
+  float height = strandC.w, isBridge = mod(floor(mod(strandD.z, 8.0) / 4.0), 2.0);
+  float bottom = isBridge > 0.5 ? top - width : top - height, topHalfWidth = halfWidth * (isBridge > 0.5 ? 0.55 : 1.0), sink = min(0.03, (top - bottom) * 0.2);
+  if (corner < 0.5) { strandPosition = vec3(point - across * halfWidth, bottom - sink); strandProfile = vec3(-across, 0.0); }
+  else if (corner < 1.5) { strandPosition = vec3(point - across * topHalfWidth, top - sink); strandProfile = vec3(-across, 1.0); }
+  else if (corner < 2.5) { strandPosition = vec3(point, top); strandProfile = vec3(0.0, 0.0, 1.0); }
+  else if (corner < 3.5) { strandPosition = vec3(point + across * topHalfWidth, top - sink); strandProfile = vec3(across, 1.0); }
+  else { strandPosition = vec3(point + across * halfWidth, bottom - sink); strandProfile = vec3(across, 0.0); }
+}
+// base: Querschnitt (Stück 0..1, Bogen 0..2, Ende 0..3), Ecke 0..4, Form 0..2
+void computeStrand(vec3 base) {
+  float section = base.x, corner = base.y, shape = base.z, halfWidth = strandC.z * 0.5, flags = mod(strandD.z, 8.0);
+  if (shape < 0.5) {
+    vec2 start = strandA.xy, end = strandA.zw, along = end - start; float segmentLength = length(along);
+    vec2 direction = segmentLength > 1e-6 ? along / segmentLength : vec2(1.0, 0.0);
+    bool atEnd = section > 0.5; float width = atEnd ? floor(strandD.z / 8.0) / 1000.0 : strandC.z;
+    vec2 point = atEnd ? end - direction * strandD.y : start + direction * strandD.x, tangent = direction;
+    if (atEnd ? mod(floor(flags / 2.0), 2.0) > 0.5 : mod(flags, 2.0) > 0.5) {
+      vec2 neighbour = atEnd ? strandB.zw - end : start - strandB.xy; float neighbourLength = length(neighbour);
+      if (neighbourLength > 1e-6) tangent = normalize(direction + neighbour / neighbourLength); }
+    vec2 across = vec2(-tangent.y, tangent.x);
+    float miter = 1.0 / max(dot(across, vec2(-direction.y, direction.x)), 0.5);
+    strandCorner(point, across, width, width * 0.5 * miter, atEnd ? strandC.y : strandC.x, corner);
+    strandProgressValue = atEnd ? strandProgress.y : strandProgress.x;
+  } else if (shape < 1.5) {
+    float blend = section / 2.0, inverse = 1.0 - blend; vec2 corner2 = strandA.xy, before = strandA.zw, after = strandB.xy;
+    vec2 arcStart = corner2 - before * strandD.x, arcEnd = corner2 + after * strandD.x;
+    vec2 point = inverse * inverse * arcStart + 2.0 * inverse * blend * corner2 + blend * blend * arcEnd;
+    vec2 tangent = inverse * before + blend * after; float tangentLength = length(tangent); tangent = tangentLength > 1e-6 ? tangent / tangentLength : before;
+    strandCorner(point, vec2(-tangent.y, tangent.x), strandC.z, halfWidth, strandC.x, corner);
+    strandProgressValue = mix(strandProgress.x, strandProgress.y, blend);
+  } else {
+    // Stufen des runden Endes: Abstand vom Endpunkt in halben Breiten und Anteil der Breite (Halbkreis)
+    float offset = section < 0.5 ? 0.0 : section < 1.5 ? 0.4529 : section < 2.5 ? 0.7956 : 0.9779;
+    float widthShare = section < 0.5 ? 1.0 : section < 1.5 ? 0.8916 : section < 2.5 ? 0.6058 : 0.2092;
+    vec2 direction = strandA.zw;
+    strandCorner(strandA.xy + direction * strandB.x * offset * halfWidth, vec2(-direction.y, direction.x), strandC.z, halfWidth * widthShare, strandC.x, corner);
+    strandProgressValue = strandProgress.x;
+  }
+}`;
+// Grundmodelle: je Ecke (Querschnitt, Ecke 0..4, Form). Zwischen zwei Querschnitten vier Flächen (linke Flanke, zwei
+// Dachhälften, rechte Flanke), das runde Ende schließt die äußerste Stufe mit einem Deckel.
+function strandBaseMeshes() {
+  const build = (sections, shape, closeLast) => { const vertices = [], indices = [];
+    for (let section = 0; section < sections; section++) for (let corner = 0; corner < 5; corner++) vertices.push(section, corner, shape);
+    for (let section = 0; section + 1 < sections; section++) for (let edge = 0; edge < 4; edge++) { const from = section*5 + edge, to = (section+1)*5 + edge;
+      indices.push(from, from + 1, to + 1, from, to + 1, to); }
+    if (closeLast) { const last = (sections - 1)*5; indices.push(last, last + 1, last + 2, last, last + 2, last + 3, last, last + 3, last + 4); }
+    return { vertices: new Float32Array(vertices), indices: new Uint16Array(indices) }; };
+  return [build(2, 0, false), build(3, 1, false), build(4, 2, true)];      // Stück, Bogen (zwei Teile reichen bei höchstens 0,25 mm Reichweite), Ende
+}
+window.strandShared = { glsl: STRAND_GLSL, baseMeshes: strandBaseMeshes, floats: STRAND_FLOATS };      // für realistisch.js
+// Instanzdaten eines Modells. refs: je Instanz Lage von Anfang und Ende als Punktnummer mit Bruchteil (für den
+// Fortschrittswert, der sich bei jeder Nachregelung ändert). Ablauf je Bahn wie bis 21.12.2026 im alten Aufbau:
+// Zwischenpunkte auf der Geraden zählen beim Platz für einen Eckenbogen nicht als Knick.
+function buildStrandInstances(model) {
+  const nozzleDiameter = parseFloat(model.conditions && model.conditions.nozzle) || 0.4;
+  const growable = () => ({ data: new Float32Array(1 << 16), refs: new Float64Array(1 << 13), count: 0 });
+  const shapes = [growable(), growable(), growable()], lineKindsPresent = new Set();
+  const add = (shape, values, refStart, refEnd) => { const store = shapes[shape];
+    if ((store.count + 1)*STRAND_FLOATS > store.data.length) { const bigger = new Float32Array(store.data.length*2); bigger.set(store.data); store.data = bigger; }
+    if ((store.count + 1)*2 > store.refs.length) { const bigger = new Float64Array(store.refs.length*2); bigger.set(store.refs); store.refs = bigger; }
+    store.data.set(values, store.count*STRAND_FLOATS); store.refs[store.count*2] = refStart; store.refs[store.count*2+1] = refEnd; store.count++; };
+  let pointNumber = 0, previousZ = 0;
+  for (const layer of model.layers) {
+    const layerHeight = Math.max(0.04, layer.h || (layer.z - previousZ) || 0.2); previousZ = layer.z;
+    layer.paths.forEach((path, pathIndex) => {
+      const pointCount = path.length/8, base = pointNumber; pointNumber += pointCount;
+      if (pointCount < 2) return;
+      const defaultWidth = (layer.pw && layer.pw[pathIndex]) || nozzleDiameter*1.1, segmentWidths = layer.sw && layer.sw[pathIndex];
+      const pointHeights = layer.zs && layer.zs[pathIndex], filament = Math.min(15, (layer.pf && layer.pf[pathIndex]) || 0);        // Vasenmodus: Oberkante je Punkt (layer.zs)
+      const widthOf = segmentIndex => segmentWidths ? segmentWidths[segmentIndex] : defaultWidth;                 // Breite des Stücks von Punkt j nach j+1
+      const isBridgeSegment = segmentIndex => Math.floor(path[(segmentIndex+1)*8+7] / 3) === 5;      // (der Wert ist die Zeitklasse: Linienart mal 3 plus Tempo-Klasse)
+      // Linientyp des Stücks von Punkt j nach j+1: fein aus layer.sk; ältere Modelle kennen nur die grobe Art je Punkt
+      const segmentLineKinds = layer.sk && layer.sk[pathIndex];
+      const lineKindOf = segmentIndex => Math.min(LINE_KINDS.length - 1, segmentLineKinds ? segmentLineKinds[segmentIndex] : (COARSE_TYPE_TO_LINE_KIND[Math.floor(path[(segmentIndex+1)*8+7] / 3)] ?? LINE_KIND_CUSTOM));
+      const topAt = j => pointHeights ? pointHeights[j] : layer.z;
+      const segmentLengths = new Float64Array(pointCount-1);
+      for (let k = 0; k < pointCount-1; k++) segmentLengths[k] = Math.hypot(path[k*8+8]-path[k*8], path[k*8+9]-path[k*8+1]);
+      // Der Slicer setzt oft Zwischenpunkte mitten auf eine Gerade. Ein Eckenbogen misst seinen Platz über solche Punkte
+      // hinweg bis zum nächsten echten Knick, sonst bliebe eine Ecke spitz, wenn so ein Punkt zufällig 0,1 mm daneben
+      // liegt (sichtbar als Beule alle paar Schichten). Gerade heißt: höchstens 0,01 mm neben der Linie zwischen seinen
+      // Nachbarn (so fein sind die Werte gerundet); die Breite darf leicht schwanken, an einem Stück unter 0,1 mm auch stärker.
+      const isStraightPoint = new Uint8Array(pointCount);
+      for (let k = 1; k < pointCount-1; k++) { const lengthBefore = segmentLengths[k-1], lengthAfter = segmentLengths[k];
+        if (lengthBefore < 1e-6 || lengthAfter < 1e-6) continue;
+        const straightness = ((path[k*8]-path[k*8-8])*(path[k*8+8]-path[k*8]) + (path[k*8+1]-path[k*8-7])*(path[k*8+9]-path[k*8+1])) / (lengthBefore*lengthAfter);
+        const chordX = path[k*8+8]-path[k*8-8], chordY = path[k*8+9]-path[k*8-7], chordLength = Math.hypot(chordX, chordY);
+        const offChord = chordLength > 1e-6 ? Math.abs(chordX*(path[k*8+1]-path[k*8-7]) - chordY*(path[k*8]-path[k*8-8])) / chordLength : 1;
+        isStraightPoint[k] = !pointHeights && straightness > 0.94 && offChord <= 0.0101 && (Math.abs(widthOf(k-1) - widthOf(k)) < 0.01 || Math.min(lengthBefore, lengthAfter) < 0.1) && lineKindOf(k-1) === lineKindOf(k) && isBridgeSegment(k-1) === isBridgeSegment(k) ? 1 : 0; }
+      const straightRunBack = new Float64Array(pointCount), straightRunAhead = new Float64Array(pointCount);      // Strecke bis zum vorigen / nächsten echten Knick
+      for (let k = 1; k < pointCount; k++) straightRunBack[k] = segmentLengths[k-1] + (isStraightPoint[k-1] ? straightRunBack[k-1] : 0);
+      for (let k = pointCount-2; k >= 0; k--) straightRunAhead[k] = segmentLengths[k] + (isStraightPoint[k+1] ? straightRunAhead[k+1] : 0);
+      const positionAt = (k, distance) => {      // Lage als Punktnummer mit Bruchteil, distance mm vor (negativ: hinter) Punkt k entlang der Bahn
+        if (distance >= 0) { while (k < pointCount-1 && distance > segmentLengths[k]) { distance -= segmentLengths[k]; k++; } return k < pointCount-1 ? k + distance/(segmentLengths[k] || 1) : k; }
+        distance = -distance; while (k > 0 && distance > segmentLengths[k-1]) { distance -= segmentLengths[k-1]; k--; } return k > 0 ? k - distance/(segmentLengths[k-1] || 1) : k; };
+      // Zwischenpunkte auf der Geraden im Bereich eines Eckenbogens fallen weg (der Bogen läuft darüber); weiter weg
+      // bleiben sie, sonst würden sanfte Kurven aus lauter fast geraden Punkten eckig.
+      const kept = []; for (let j = 0; j < pointCount; j++) if (!(isStraightPoint[j] && Math.min(straightRunBack[j], straightRunAhead[j]) < 0.6*widthOf(j) + 0.01)) kept.push(j);
+      // Art jedes behaltenen Punkts: 0 Gehrung, 1 Eckenbogen, 2 rundes Ende; dazu die Reichweite des Bogens
+      const MITER = 0, ARC = 1, ROUND_END = 2, kind = new Uint8Array(kept.length), reach = new Float64Array(kept.length);
+      const directionBetween = (from, to) => { const dx = path[to*8]-path[from*8], dy = path[to*8+1]-path[from*8+1], length = Math.hypot(dx, dy); return length > 1e-6 ? [dx/length, dy/length] : null; };
+      kind[0] = kind[kept.length-1] = ROUND_END;
+      for (let i = 1; i < kept.length-1; i++) { const j = kept[i], before = directionBetween(kept[i-1], j), after = directionBetween(j, kept[i+1]);
+        if (!before || !after) { kind[i] = MITER; continue; }
+        const turnCosine = before[0]*after[0] + before[1]*after[1], width = (widthOf(j-1) + widthOf(j))/2;
+        reach[i] = Math.min(0.6*width, 0.48*straightRunBack[j], 0.48*straightRunAhead[j]);        // wie weit vor und hinter dem Knick der Bogen beginnt
+        // Kehre über 155 Grad: zwei runde Enden; unter 20 Grad: Gehrung (an der Außenkante keine 0,002 mm anders als ein
+        // Bogen; bis 21.12.2026 lag die Grenze bei 10 Grad, das waren beim Teelichthalter 211 549 Bögen mehr zu zeichnen)
+        kind[i] = turnCosine <= -0.9 ? ROUND_END : (turnCosine > 0.94 || reach[i] < 0.03) ? MITER : ARC; }
+      for (let i = 0; i + 1 < kept.length; i++) {
+        const from = kept[i], to = kept[i+1], direction = directionBetween(from, to) || [1, 0];
+        const lineKind = lineKindOf(from), colour = filament + 32*lineKind, width = widthOf(from), isBridge = isBridgeSegment(from); lineKindsPresent.add(lineKind);
+        const widthStart = kind[i] === ROUND_END ? width : (widthOf(from-1) + widthOf(from))/2, widthEnd = kind[i+1] === ROUND_END ? widthOf(to-1) : (widthOf(to-1) + widthOf(to))/2;
+        const before = i > 0 ? kept[i-1] : from, after = i + 2 < kept.length ? kept[i+2] : to;
+        const cutStart = kind[i] === ARC ? reach[i] : 0, cutEnd = kind[i+1] === ARC ? reach[i+1] : 0;
+        const flags = (kind[i] === MITER ? 1 : 0) + (kind[i+1] === MITER ? 2 : 0) + (isBridge ? 4 : 0) + 8*Math.round(widthEnd*1000);
+        add(0, [path[from*8], path[from*8+1], path[to*8], path[to*8+1], path[before*8], path[before*8+1], path[after*8], path[after*8+1],
+                topAt(from), topAt(to), widthStart, layerHeight, cutStart, cutEnd, flags, colour], base + positionAt(from, cutStart), base + positionAt(to, -cutEnd));
+        if (kind[i] === ROUND_END) add(2, [path[from*8], path[from*8+1], direction[0], direction[1], -1, 0, 0, 0, topAt(from), topAt(from), width, layerHeight, 0, 0, isBridge ? 4 : 0, colour], base + from, base + from);
+        if (kind[i+1] === ROUND_END) add(2, [path[to*8], path[to*8+1], direction[0], direction[1], 1, 0, 0, 0, topAt(to), topAt(to), widthEnd, layerHeight, 0, 0, isBridge ? 4 : 0, colour], base + to, base + to);
+        if (kind[i+1] === ARC) { const j = to, next = directionBetween(to, kept[i+2]) || direction, arcWidth = (widthOf(j-1) + widthOf(j))/2;
+          add(1, [path[j*8], path[j*8+1], direction[0], direction[1], next[0], next[1], 0, 0, topAt(j), topAt(j), arcWidth, layerHeight, reach[i+1], 0,
+                  isBridgeSegment(j-1) && isBridgeSegment(j) ? 4 : 0, filament + 32*lineKindOf(j)], base + positionAt(j, -reach[i+1]), base + positionAt(j, reach[i+1])); }
+      }
+    });
+  }
+  return { shapes: shapes.map(store => ({ data: store.data.slice(0, store.count*STRAND_FLOATS), refs: store.refs.slice(0, store.count*2), progress: new Float32Array(store.count*2), count: store.count })),
+           pointCount: pointNumber, lineKindsPresent: [...lineKindsPresent].sort((a, b) => a - b) };
+}
 class Viewer {
   constructor(canvas) {
     this.canvas = canvas; const gl = this.gl = canvas.getContext("webgl", { antialias: true });
@@ -882,7 +1049,7 @@ class Viewer {
     this.lineKindPalette = new Float32Array(PALETTE_SIZE*3);       // Farben der Linientypen, gleiche Aufhellung wie bei den Filamentfarben
     LINE_KINDS.forEach((kind, number) => { for (let channel = 0; channel < 3; channel++) this.lineKindPalette[number*3+channel] = parseInt(kind.colour.substr(1+2*channel, 2), 16)/255; });
     this.modelBuffer = gl.createBuffer(); this.gridBuffer = gl.createBuffer(); this.pointBuffer = gl.createBuffer();
-    const display = displaySettings(); this.isSolid = display.mode !== "lines"; this.isRealistic = this.keepSolidArrays = display.mode === "real"; this.preview = display.preview ? display.previewKind : null; this.colourByLineKind = display.mode === "solidtypes"; this.initSolidRendering();
+    const display = displaySettings(); this.isSolid = display.mode !== "lines"; this.isRealistic = display.mode === "real"; this.preview = display.preview ? display.previewKind : null; this.cameraLook = display.cameraLook; this.showReadout = display.showReadout; this.colourByLineKind = display.mode === "solidtypes"; this.initSolidRendering();
     this.azimuth = -0.95; this.elevation = 0.5; this.zoom = 1; this.fieldOfView = 0.6; this.completedLayers = 0; this.estimatedProgress = 0; this.nozzlePosition = null;
     let dragState = null;
     // Maus: ziehen = drehen, Umschalt+ziehen oder rechte/mittlere Taste = verschieben, Rad = zoomen (auf den Mauszeiger zu),
@@ -916,22 +1083,50 @@ class Viewer {
   // verschiebt und wie stark ein Raddreh zoomt. Zoomt man auf den Mauszeiger, wandert er nur seitlich mit - er kann
   // dann frei in der Luft vor der Kamera hängen, weit vor der Fläche, die man ansieht. Die Folge: Verschieben und
   // Drehen bewegen das Bild kaum noch, am stärksten bei hohem Zoom und flachem Blick auf die Ränder des Betts.
-  // Deshalb wird der Blickpunkt vor jeder Bedienung auf die Fläche gesetzt, auf die die Bildmitte zeigt: die Höhe der
-  // Schicht, die gerade gedruckt wird, und neben dem Teil das Bett. Die Kamera bleibt dabei, wo sie ist - das Bild
-  // ändert sich nicht, nur der Abstand stimmt wieder.
+  // Deshalb wird der Blickpunkt vor jeder Bedienung auf das gesetzt, was in der Bildmitte zu sehen ist: die erste Bahn,
+  // die der Blick trifft, sonst das Bett. Die Kamera bleibt dabei, wo sie ist - das Bild ändert sich nicht, nur der
+  // Abstand stimmt wieder. (Bis 21.12.2026 die Höhe der obersten Schicht über dem Teil statt der Bahn. Sie lag beim Blick schräg von oben in eine Bohrung knapp vor der Linse (0,8 mm statt 49 mm bis
+  // zum sichtbaren Boden): Verschieben bewegte das Bild dann kaum, gedreht wurde um einen Punkt direkt vor der Kamera.)
   anchorCenterToSurface() {
     if (!this.layers || this.surfaceHeight == null) return;
     const basis = this.cameraBasis(), fullDistance = this.radius*2.7;
     const cameraPosition = this.center.map((value, i) => value + basis.back[i]*basis.distance);
     const hitOnPlane = planeHeight => { const distanceAlongView = (cameraPosition[2] - planeHeight) / basis.back[2];      // Blickrichtung ist -back
       return { distanceAlongView, point: cameraPosition.map((value, i) => value - basis.back[i]*distanceAlongView) }; };
-    let hit = hitOnPlane(this.surfaceHeight);
-    const [minX, minY, maxX, maxY] = this.model.bbox || [0, 0, 0, 0];
-    const isOverPart = hit.point[0] >= minX && hit.point[0] <= maxX && hit.point[1] >= minY && hit.point[1] <= maxY;
-    if (!isOverPart && this.bedHeight != null) hit = hitOnPlane(this.bedHeight);
+    const strandDistance = this.distanceToVisibleStrand(cameraPosition, basis.back.map(value => -value));
+    let hit;
+    if (strandDistance != null) hit = { distanceAlongView: strandDistance, point: cameraPosition.map((value, i) => value - basis.back[i]*strandDistance) };
+    else if (this.bedHeight != null) hit = hitOnPlane(this.bedHeight);      // Blick trifft keine Bahn: dann sieht man das Bett
+    else return;
     const newZoom = hit.distanceAlongView / fullDistance;
     if (!(newZoom >= 0.004 && newZoom <= 6)) return;      // Kamera unter der Fläche oder Fläche außerhalb des Zoombereichs: lassen, wie es ist
     this.center = hit.point; this.zoom = newZoom;
+  }
+  // Abstand von der Kamera bis zur ersten sichtbaren Bahn entlang des Blicks (direction: Einheitsvektor), oder null.
+  // Jede Bahn zählt als Schlauch um ihre Mittellinie (halbe Bahnbreite), in der Mitte der Schichthöhe. Nur Gedrucktes,
+  // mit Vorschau auch der Rest - so wie es zu sehen ist. Etwa 150 000 Stücke kosten einige Millisekunden.
+  distanceToVisibleStrand(origin, direction) {
+    const layers = this.layers, lastLayer = this.preview ? layers.length - 1 : Math.min(layers.length - 1, Math.max(0, this.completedLayers));
+    const zOffset = this.bedHeight || 0, [directionX, directionY, directionZ] = direction;
+    let nearest = Infinity, previousZ = 0;
+    for (let layerIndex = 0; layerIndex <= lastLayer; layerIndex++) { const layer = layers[layerIndex];
+      const layerHeight = Math.max(0.04, layer.h || (layer.z - previousZ) || 0.2); previousZ = layer.z;
+      const strandZ = layer.z + zOffset - layerHeight/2, offsetZ = origin[2] - strandZ;
+      layer.paths.forEach((path, pathIndex) => { const radius = Math.max(0.1, ((layer.pw && layer.pw[pathIndex]) || 0.44) / 2), pointCount = path.length/8;
+        for (let k = 0; k < pointCount - 1; k++) {
+          const startX = path[k*8], startY = path[k*8+1], alongX = path[k*8+8] - startX, alongY = path[k*8+9] - startY;
+          const toOriginX = origin[0] - startX, toOriginY = origin[1] - startY;
+          // nächste Annäherung von Blickstrahl und Stück (Stück in der Ebene strandZ)
+          const directionDotAlong = directionX*alongX + directionY*alongY, alongSquared = alongX*alongX + alongY*alongY;
+          const directionDotOrigin = directionX*toOriginX + directionY*toOriginY + directionZ*offsetZ, alongDotOrigin = alongX*toOriginX + alongY*toOriginY;
+          const denominator = alongSquared - directionDotAlong*directionDotAlong;
+          let share = denominator > 1e-12 ? (alongDotOrigin - directionDotAlong*directionDotOrigin) / denominator : 0;
+          share = Math.max(0, Math.min(1, share));
+          const reach = share*directionDotAlong - directionDotOrigin;
+          if (reach <= 0 || reach >= nearest) continue;
+          const gapX = toOriginX + directionX*reach - share*alongX, gapY = toOriginY + directionY*reach - share*alongY, gapZ = offsetZ + directionZ*reach;
+          if (gapX*gapX + gapY*gapY + gapZ*gapZ < radius*radius) nearest = reach; } }); }
+    return Number.isFinite(nearest) ? nearest : null;
   }
   cameraBasis() { const distance = this.radius*2.7*this.zoom, cosElevation = Math.cos(this.elevation), sinElevation = Math.sin(this.elevation), cosAzimuth = Math.cos(this.azimuth), sinAzimuth = Math.sin(this.azimuth);
     const back = [cosElevation*cosAzimuth, cosElevation*sinAzimuth, sinElevation], right = normalize(cross([0, 0, 1], back)), up = cross(back, right);
@@ -1072,29 +1267,30 @@ class Viewer {
 // ---- Körper-Ansicht: jede Bahn als Strang in echter Breite und Schichthöhe, beleuchtet, mit Schattenwurf
   initSolidRendering() {
     const gl = this.gl;
-    this.canDrawSolid = !!gl.getExtension("OES_element_index_uint");
+    this.instancing = gl.getExtension("ANGLE_instanced_arrays");      // Bahnkörper als Instanzen (STRAND_GLSL)
+    this.canDrawSolid = !!this.instancing;
     if (!this.canDrawSolid) return;
     const buildProgram = (vertexSource, fragmentSource) => { const program = gl.createProgram();
       for (const [shaderType, source] of [[gl.VERTEX_SHADER, vertexSource], [gl.FRAGMENT_SHADER, fragmentSource]]) { const shader = gl.createShader(shaderType);
         gl.shaderSource(shader, source); gl.compileShader(shader);
         if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(shader)); gl.attachShader(program, shader); }
       gl.bindAttribLocation(program, 0, "a_position"); gl.bindAttribLocation(program, 1, "a_progress"); gl.bindAttribLocation(program, 2, "a_normal"); gl.bindAttribLocation(program, 3, "a_filament");
+      ["strandBase", "strandA", "strandB", "strandC", "strandD", "strandProgress"].forEach((name, location) => gl.bindAttribLocation(program, location, name));
       gl.linkProgram(program); return program; };
     const uniformLocations = (program, names) => { const locations = {}; for (const name of names) locations[name] = gl.getUniformLocation(program, name); return locations; };
     // Durchgang 1: Tiefe aus Sicht der Lichtquelle (Schattenkarte), Tiefe in die vier Farbkanäle verpackt
-    this.depthProgram = buildProgram(`attribute vec3 a_position; attribute float a_progress; uniform mat4 u_lightViewProjection; uniform vec3 u_offset; varying float v_progress;
-        void main(){ gl_Position = u_lightViewProjection*vec4(a_position + u_offset,1.0); v_progress = a_progress; }`,
-      `precision highp float; varying float v_progress; uniform float u_estimatedProgress;
+    const depthFragmentSource = `precision highp float; varying float v_progress; uniform float u_estimatedProgress;
         void main(){ if (v_progress >= u_estimatedProgress) discard;
-          vec4 packedDepth = fract(gl_FragCoord.z*vec4(1.0,255.0,65025.0,16581375.0)); packedDepth -= packedDepth.yzww*vec4(1.0/255.0,1.0/255.0,1.0/255.0,0.0); gl_FragColor = packedDepth; }`);
+          vec4 packedDepth = fract(gl_FragCoord.z*vec4(1.0,255.0,65025.0,16581375.0)); packedDepth -= packedDepth.yzww*vec4(1.0/255.0,1.0/255.0,1.0/255.0,0.0); gl_FragColor = packedDepth; }`;
+    this.depthProgram = buildProgram(`attribute vec3 a_position; attribute float a_progress; uniform mat4 u_lightViewProjection; uniform vec3 u_offset; varying float v_progress;
+        void main(){ gl_Position = u_lightViewProjection*vec4(a_position + u_offset,1.0); v_progress = a_progress; }`, depthFragmentSource);
     this.depthUniforms = uniformLocations(this.depthProgram, ["u_lightViewProjection", "u_estimatedProgress", "u_offset"]);
+    this.strandDepthProgram = buildProgram(`attribute vec3 strandBase;${STRAND_GLSL}
+        uniform mat4 u_lightViewProjection; uniform vec3 u_offset; varying float v_progress;
+        void main(){ computeStrand(strandBase); gl_Position = u_lightViewProjection*vec4(strandPosition + u_offset,1.0); v_progress = strandProgressValue; }`, depthFragmentSource);
+    this.strandDepthUniforms = uniformLocations(this.strandDepthProgram, ["u_lightViewProjection", "u_estimatedProgress", "u_offset"]);
     // Durchgang 2: Beleuchtung (Grundhelligkeit + gerichtetes Licht + leichter Glanz) und Schatten aus der Karte
-    this.solidProgram = buildProgram(`attribute vec3 a_position; attribute float a_progress, a_filament; attribute vec3 a_normal; uniform mat4 u_viewProjection, u_lightViewProjection; uniform vec3 u_palette[24], u_offset;
-        varying vec3 v_normal, v_worldPosition, v_color; varying float v_progress; varying vec4 v_lightSpacePosition;
-        void main(){ vec3 worldPosition = a_position + u_offset;          // u_offset verschiebt nur das Düsenmodell an seinen Ort
-          gl_Position = u_viewProjection*vec4(worldPosition,1.0); v_lightSpacePosition = u_lightViewProjection*vec4(worldPosition,1.0); v_normal = a_normal; v_worldPosition = worldPosition; v_progress = a_progress;
-          v_color = u_palette[int(a_filament + 0.5)]; }`,
-      `precision highp float; varying vec3 v_normal, v_worldPosition, v_color; varying float v_progress; varying vec4 v_lightSpacePosition;
+    const solidFragmentSource = `precision highp float; varying vec3 v_normal, v_worldPosition, v_color; varying float v_progress; varying vec4 v_lightSpacePosition;
         uniform vec3 u_lightDirection, u_eyePosition; uniform sampler2D u_shadowMap; uniform float u_completedLayers, u_estimatedProgress, u_drawLimit, u_shadowTexelSize, u_shadowBias, u_detailLevel, u_glowSpan; uniform int u_surfaceKind;
         float depthAt(vec2 uv){ return dot(texture2D(u_shadowMap, uv), vec4(1.0,1.0/255.0,1.0/65025.0,1.0/16581375.0)); }
         float shadow(float diffuse){ vec3 shadowCoord = v_lightSpacePosition.xyz/v_lightSpacePosition.w*0.5+0.5;
@@ -1126,9 +1322,28 @@ class Viewer {
           vec3 hot = vec3(1.0,0.12,0.03);          // frisch gedruckt: rot, dann gleitend zur Filamentfarbe
             color = mix(color, hot*(0.80 + 0.20*diffuse), smoothstep(0.0, 1.0, heat)); }
           gl_FragColor = vec4(color, 1.0);
- }`);
-    this.solidUniforms = uniformLocations(this.solidProgram, ["u_viewProjection", "u_lightViewProjection", "u_lightDirection", "u_eyePosition", "u_shadowMap", "u_completedLayers", "u_estimatedProgress", "u_shadowTexelSize", "u_surfaceKind", "u_shadowBias", "u_detailLevel", "u_palette", "u_offset", "u_glowSpan", "u_drawLimit"]);
-    this.solidGeometryBuffer = gl.createBuffer(); this.solidProgressBuffer = gl.createBuffer(); this.solidFilamentBuffer = gl.createBuffer(); this.solidLineKindBuffer = gl.createBuffer(); this.solidIndexBuffer = gl.createBuffer(); this.groundBuffer = gl.createBuffer();
+ }`;
+    this.solidProgram = buildProgram(`attribute vec3 a_position; attribute float a_progress, a_filament; attribute vec3 a_normal; uniform mat4 u_viewProjection, u_lightViewProjection; uniform vec3 u_palette[24], u_offset;
+        varying vec3 v_normal, v_worldPosition, v_color; varying float v_progress; varying vec4 v_lightSpacePosition;
+        void main(){ vec3 worldPosition = a_position + u_offset;          // u_offset verschiebt nur das Düsenmodell an seinen Ort
+          gl_Position = u_viewProjection*vec4(worldPosition,1.0); v_lightSpacePosition = u_lightViewProjection*vec4(worldPosition,1.0); v_normal = a_normal; v_worldPosition = worldPosition; v_progress = a_progress;
+          v_color = u_palette[int(a_filament + 0.5)]; }`, solidFragmentSource);
+    const solidUniformNames = ["u_viewProjection", "u_lightViewProjection", "u_lightDirection", "u_eyePosition", "u_shadowMap", "u_completedLayers", "u_estimatedProgress", "u_shadowTexelSize", "u_surfaceKind", "u_shadowBias", "u_detailLevel", "u_palette", "u_offset", "u_glowSpan", "u_drawLimit", "u_colourByLineKind"];
+    this.solidUniforms = uniformLocations(this.solidProgram, solidUniformNames);
+    // Bahnkörper: dieselbe Beleuchtung, die Ecken baut STRAND_GLSL aus den Instanzdaten. Farbe = Filament oder Linientyp.
+    this.strandSolidProgram = buildProgram(`attribute vec3 strandBase;${STRAND_GLSL}
+        uniform mat4 u_viewProjection, u_lightViewProjection; uniform vec3 u_palette[24], u_offset; uniform float u_colourByLineKind;
+        varying vec3 v_normal, v_worldPosition, v_color; varying float v_progress; varying vec4 v_lightSpacePosition;
+        void main(){ computeStrand(strandBase); vec3 worldPosition = strandPosition + u_offset;
+          gl_Position = u_viewProjection*vec4(worldPosition,1.0); v_lightSpacePosition = u_lightViewProjection*vec4(worldPosition,1.0);
+          v_normal = strandProfile; v_worldPosition = worldPosition; v_progress = strandProgressValue;
+          float colourCode = strandD.w; v_color = u_palette[int((u_colourByLineKind > 0.5 ? floor(colourCode/32.0) : mod(colourCode, 32.0)) + 0.5)]; }`, solidFragmentSource);
+    this.strandSolidUniforms = uniformLocations(this.strandSolidProgram, solidUniformNames);
+    this.strandMeshes = strandBaseMeshes().map(mesh => { const vertexBuffer = gl.createBuffer(), indexBuffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer); gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices, gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
+      return { vertexBuffer, indexBuffer, indexCount: mesh.indices.length }; });
+    this.groundBuffer = gl.createBuffer();
     this.shadowMapSize = 2048; this.lightDirection = normalize([-0.42, -0.58, 0.70]);     // Richtung zur Lichtquelle
     // Düsenmodell in echter Größe (Millimeter), Spitze im Ursprung: flache Spitze (1 mm), Kegel, Sechskant zum
     // Anziehen, darüber der Schaft. Kegel und Schaft sind Drehkörper mit weichen Kanten, der Sechskant hat ebene Flächen.
@@ -1167,132 +1382,48 @@ class Viewer {
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depthRenderbuffer);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(this.lineProgram);
   }
-  // Geometrie einmal je Druck aufbauen (aufwendig), den Fortschrittswert je Ecke bei jeder Nachregelung erneuern (billig).
-  // Eine Bahn ist ein durchgehender Strang. Knicke ab etwa 10 Grad werden mit einem kleinen Bogen abgerundet (im echten
-  // Druck verschleift das Material die Ecke), flachere bekommen einen gemeinsamen Querschnitt auf Gehrung. Nur an sehr
-  // scharfen Kehren und an den Bahnenden gibt es einen eigenen, geraden Abschluss mit Deckel.
+  // Instanzdaten einmal je Druck aufbauen (buildStrandInstances), den Fortschrittswert an den Enden jeder Instanz bei
+  // jeder Nachregelung erneuern (billig).
   updateSolidGeometry() {
     const gl = this.gl, model = this.model; if (!this.canDrawSolid || !model) return;
-    let segmentCount = 0, pointCount = 0; for (const layer of model.layers) for (const path of layer.paths) { segmentCount += path.length/8 - 1; pointCount += path.length/8; }
-    if (segmentCount > 450000) { this.solidIndexCount = 0; this.solidArrays = this.solidCornerProgress = null; this.solidNote = "Dieser Druck hat zu viele Bahnen für die Körper-Ansicht."; return; }
     this.solidNote = "";
     if (this.solidBuiltForModel !== model) {
-      const nozzleDiameter = parseFloat(model.conditions && model.conditions.nozzle) || 0.4;
-      // Zwei Durchläufe mit demselben Ablauf: erst zählen, dann mit passend großen Feldern aufbauen
-      let geometry = null, indices = null, pointRefs = null, sectionFilaments = null, sectionLineKinds = null, sectionCount = 0, indexCount = 0, useRounding = true, currentFilament = 0, currentLineKind = 0;
-      const lineKindsPresent = new Set();
-      // Halbrundes Bahnende: [Abstand vom Endpunkt in halben Bahnbreiten, Anteil der Breite], von außen nach innen
-      const ROUND_END = [1.36, 0.92, 0.47].map(angle => [Math.sin(angle), Math.cos(angle)]);
-      const buildGeometry = countOnly => {
-        sectionCount = 0; indexCount = 0; let pointNumber = 0, previousZ = 0;     // Zahl der Querschnitte, Index-Zähler, laufende Punktnummer
-        // Querschnitt an (x, y): (normalX, normalY) = Einheitsvektor quer zur Bahn, miterScale = Verlängerung der Gehrung, width = Breite,
-        // pointPosition = Lage auf der Bahn als Punktnummer mit Bruchteil (für den Fortschrittswert)
-        const addSection = (x, y, normalX, normalY, miterScale, width, topZ, bottomZ, isBridge, pointPosition) => {
-          if (countOnly) return sectionCount++;
-          // Je Ecke: Ort, dazu die Richtung quer zur Bahn (nach außen) und ob die Ecke oben (1) oder unten (0) liegt.
-          // Daraus rechnet die Beleuchtung das Profil einer echten Bahn: Oberseite eben, nur die Kanten gerundet.
-          // Fünf Ecken: Unterkante links, Oberkante links, Mitte, Oberkante rechts, Unterkante rechts.
-          // Die Oberkanten liegen um `sink` tiefer als die Mitte (flaches Dach). Wo sich Nachbarbahnen überlappen, lägen
-          // ihre Oberseiten sonst exakt auf gleicher Höhe und der Zufall (also der Zoom) entschiede, welche man sieht.
-          // So schneiden sie sich in einer festen Linie in der Mitte der Überlappung, und weil das echte Geometrie ist,
-          // glättet die Grafikkarte diese Naht. Die Unterkante liegt um denselben Betrag tiefer, damit zwischen den
-          // Schichten von der Seite kein Spalt entsteht. Die Beleuchtung behandelt die Oberseite weiter als eben.
-          const halfWidth = width/2*miterScale, topHalfWidth = halfWidth*(isBridge ? 0.55 : 1.0), sink = Math.min(0.03, (topZ - bottomZ)*0.2); let offset = sectionCount*30;
-          geometry[offset++] = x-normalX*halfWidth; geometry[offset++] = y-normalY*halfWidth; geometry[offset++] = bottomZ-sink; geometry[offset++] = -normalX; geometry[offset++] = -normalY; geometry[offset++] = 0;
-          geometry[offset++] = x-normalX*topHalfWidth; geometry[offset++] = y-normalY*topHalfWidth; geometry[offset++] = topZ-sink; geometry[offset++] = -normalX; geometry[offset++] = -normalY; geometry[offset++] = 1;
-          geometry[offset++] = x; geometry[offset++] = y; geometry[offset++] = topZ; geometry[offset++] = 0; geometry[offset++] = 0; geometry[offset++] = 1;
-          geometry[offset++] = x+normalX*topHalfWidth; geometry[offset++] = y+normalY*topHalfWidth; geometry[offset++] = topZ-sink; geometry[offset++] = normalX; geometry[offset++] = normalY; geometry[offset++] = 1;
-          geometry[offset++] = x+normalX*halfWidth; geometry[offset++] = y+normalY*halfWidth; geometry[offset++] = bottomZ-sink; geometry[offset++] = normalX; geometry[offset++] = normalY; geometry[offset++] = 0;
-          sectionFilaments[sectionCount] = currentFilament; sectionLineKinds[sectionCount] = currentLineKind; pointRefs[sectionCount] = pointPosition; return sectionCount++; };
-        const addCap = section => { if (countOnly) { indexCount += 9; return; } const firstCorner = section*5;
-          indices[indexCount++] = firstCorner; indices[indexCount++] = firstCorner+1; indices[indexCount++] = firstCorner+2;
-          indices[indexCount++] = firstCorner; indices[indexCount++] = firstCorner+2; indices[indexCount++] = firstCorner+3;
-          indices[indexCount++] = firstCorner; indices[indexCount++] = firstCorner+3; indices[indexCount++] = firstCorner+4; };
-        const linkSections = (fromSection, toSection) => { if (countOnly) { indexCount += 24; return; } const fromCorner = fromSection*5, toCorner = toSection*5;     // linke Flanke, zwei Dachhälften, rechte Flanke
-          for (let edge = 0; edge < 4; edge++) { indices[indexCount++] = fromCorner+edge; indices[indexCount++] = fromCorner+edge+1; indices[indexCount++] = toCorner+edge+1;
-            indices[indexCount++] = fromCorner+edge; indices[indexCount++] = toCorner+edge+1; indices[indexCount++] = toCorner+edge; } };
-        for (const layer of model.layers) { const layerHeight = Math.max(0.04, layer.h || (layer.z - previousZ) || 0.2), pathCount = layer.paths.length || 1; let layerBottomZ = layer.z - layerHeight; previousZ = layer.z;
-          layer.paths.forEach((path, pathIndex) => { const pointCount = path.length/8, defaultWidth = (layer.pw && layer.pw[pathIndex]) || nozzleDiameter*1.1, segmentWidths = layer.sw && layer.sw[pathIndex];
-            let topZ = layer.z; const pointHeights = layer.zs && layer.zs[pathIndex]; currentFilament = Math.min(15, (layer.pf && layer.pf[pathIndex]) || 0);        // Vasenmodus: Oberkante je Punkt (layer.zs)
-            const widthOf = segmentIndex => segmentWidths ? segmentWidths[segmentIndex] : defaultWidth;                 // Breite des Stücks von Punkt j nach j+1
-            const isBridgeSegment = segmentIndex => Math.floor(path[(segmentIndex+1)*8+7] / 3) === 5;      // (der Wert ist die Zeitklasse: Linienart mal 3 plus Tempo-Klasse)                // dieses Stück ist eine Brücke
-            // Linientyp des Stücks von Punkt j nach j+1: fein aus layer.sk; ältere Modelle kennen nur die grobe Art je Punkt
-            const segmentLineKinds = layer.sk && layer.sk[pathIndex];
-            const lineKindOf = segmentIndex => Math.min(LINE_KINDS.length - 1, segmentLineKinds ? segmentLineKinds[segmentIndex] : (COARSE_TYPE_TO_LINE_KIND[Math.floor(path[(segmentIndex+1)*8+7] / 3)] ?? LINE_KIND_CUSTOM));
-            const bottomZFor = (width, isBridge) => isBridge ? topZ - width : layerBottomZ;
-            let previousDirX = 0, previousDirY = 0, previousLength = 0, lastSection = -1;        // Richtung und Länge des vorigen Stücks, letzter Querschnitt
-            for (let j = 0; j < pointCount; j++) { const x = path[j*8], y = path[j*8+1];
-              if (pointHeights) { topZ = pointHeights[j]; layerBottomZ = topZ - layerHeight; }
-              currentLineKind = lineKindOf(Math.min(j, pointCount-2)); if (!countOnly) lineKindsPresent.add(currentLineKind);
-              let nextDirX = 0, nextDirY = 0, nextLength = 0;
-              if (j < pointCount-1) { nextDirX = path[j*8+8]-x; nextDirY = path[j*8+9]-y; nextLength = Math.hypot(nextDirX, nextDirY);
-                if (nextLength > 1e-6) { nextDirX /= nextLength; nextDirY /= nextLength; } else { nextDirX = previousDirX || 1; nextDirY = previousDirY; } }
-              // Bahnanfang und Bahnende sind halbrund (das Material kommt aus einer runden Düse): Der Strang läuft
-              // über den Endpunkt hinaus in drei schmaler werdenden Stufen aus, die einem Halbkreis folgen.
-              const addRoundStart = (dirX, dirY, width, isBridge) => { const halfWidth = width/2, bottomZ = bottomZFor(width, isBridge); let previousSection = -1;
-                for (const [offsetFactor, widthScale] of ROUND_END) { const section = addSection(x-dirX*halfWidth*offsetFactor, y-dirY*halfWidth*offsetFactor, -dirY, dirX, widthScale, width, topZ, bottomZ, isBridge, pointNumber);
-                  if (previousSection < 0) addCap(section); else linkSections(previousSection, section); previousSection = section; }
-                const startSection = addSection(x, y, -dirY, dirX, 1, width, topZ, bottomZ, isBridge, pointNumber); linkSections(previousSection, startSection); return startSection; };
-              const addRoundEnd = (fromSection, dirX, dirY, width, isBridge) => { const halfWidth = width/2, bottomZ = bottomZFor(width, isBridge);
-                let endSection = addSection(x, y, -dirY, dirX, 1, width, topZ, bottomZ, isBridge, pointNumber); linkSections(fromSection, endSection);
-                for (let i = ROUND_END.length-1; i >= 0; i--) { const [offsetFactor, widthScale] = ROUND_END[i];
-                  const section = addSection(x+dirX*halfWidth*offsetFactor, y+dirY*halfWidth*offsetFactor, -dirY, dirX, widthScale, width, topZ, bottomZ, isBridge, pointNumber); linkSections(endSection, section); endSection = section; }
-                addCap(endSection); };
-              if (j === 0) lastSection = addRoundStart(nextDirX, nextDirY, widthOf(0), isBridgeSegment(0));
-              else if (j === pointCount-1) addRoundEnd(lastSection, previousDirX, previousDirY, widthOf(j-1), isBridgeSegment(j-1));
-              else { const turnCosine = previousDirX*nextDirX + previousDirY*nextDirY, width = (widthOf(j-1) + widthOf(j))/2, isBridge = isBridgeSegment(j-1) && isBridgeSegment(j), bottomZ = bottomZFor(width, isBridge);
-                const roundingReach = Math.min(0.6*width, 0.48*previousLength, 0.48*nextLength);        // wie weit vor und hinter dem Knick die Rundung beginnt
-                if (turnCosine <= -0.9) {     // fast vollständige Umkehr (über 155 Grad): beide Stücke bekommen ein eigenes rundes Ende
-                  addRoundEnd(lastSection, previousDirX, previousDirY, widthOf(j-1), isBridgeSegment(j-1));
-                  lastSection = addRoundStart(nextDirX, nextDirY, widthOf(j), isBridgeSegment(j)); }
-                else if (turnCosine > 0.985 || roundingReach < 0.03 || !useRounding) {      // kaum ein Knick (unter 10 Grad): gemeinsamer Querschnitt auf Gehrung
-                  let tangentX = previousDirX+nextDirX, tangentY = previousDirY+nextDirY; const tangentLength = Math.hypot(tangentX, tangentY); tangentX /= tangentLength; tangentY /= tangentLength;
-                  const miterX = -tangentY, miterY = tangentX, miterScale = 1/Math.max(miterX*(-nextDirY) + miterY*nextDirX, 0.5);
-                  const section = addSection(x, y, miterX, miterY, miterScale, width, topZ, bottomZ, isBridge, pointNumber); linkSections(lastSection, section); lastSection = section; }
-                else {               // Knick abrunden: kleiner Bogen vom Punkt A davor zum Punkt B dahinter
-                  const arcStartX = x-previousDirX*roundingReach, arcStartY = y-previousDirY*roundingReach,
-                    arcEndX = x+nextDirX*roundingReach, arcEndY = y+nextDirY*roundingReach,
-                    arcParts = turnCosine < -0.2 ? 6 : turnCosine < 0.64 ? 3 : 2;    // je stärker der Knick, desto feiner der Bogen
-                  const arcStartPosition = pointNumber - roundingReach/previousLength, arcEndPosition = pointNumber + roundingReach/nextLength;
-                  for (let i = 0; i <= arcParts; i++) { const blend = i/arcParts, inverseBlend = 1-blend;
-                    const curveX = inverseBlend*inverseBlend*arcStartX + 2*inverseBlend*blend*x + blend*blend*arcEndX, curveY = inverseBlend*inverseBlend*arcStartY + 2*inverseBlend*blend*y + blend*blend*arcEndY;
-                    let tangentX = inverseBlend*previousDirX + blend*nextDirX, tangentY = inverseBlend*previousDirY + blend*nextDirY; const tangentLength = Math.hypot(tangentX, tangentY) || 1; tangentX /= tangentLength; tangentY /= tangentLength;
-                    const section = addSection(curveX, curveY, -tangentY, tangentX, 1, width, topZ, bottomZ, isBridge, arcStartPosition + (arcEndPosition-arcStartPosition)*blend); linkSections(lastSection, section); lastSection = section; } } }
-              previousDirX = nextDirX; previousDirY = nextDirY; previousLength = nextLength; pointNumber++; } }); } };
-      buildGeometry(true);
-      if (sectionCount > 1800000) { useRounding = false; buildGeometry(true); }      // sehr große Drucke: ohne Rundung, sonst reicht der Grafikspeicher nicht
-      geometry = new Float32Array(sectionCount*30); indices = new Uint32Array(indexCount); pointRefs = new Float64Array(sectionCount); sectionFilaments = new Uint8Array(sectionCount); sectionLineKinds = new Uint8Array(sectionCount);
-      buildGeometry(false);
-      const cornerLineKinds = new Uint8Array(sectionCount*5); for (let i = 0; i < sectionCount; i++) cornerLineKinds.fill(sectionLineKinds[i], i*5, i*5+5);       // Linientyp je Ecke
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.solidLineKindBuffer); gl.bufferData(gl.ARRAY_BUFFER, cornerLineKinds, gl.STATIC_DRAW);
-      this.lineKindsPresent = [...lineKindsPresent].sort((a, b) => a - b);
-      const cornerFilaments = new Uint8Array(sectionCount*5); for (let i = 0; i < sectionCount; i++) cornerFilaments.fill(sectionFilaments[i], i*5, i*5+5);       // Filament je Ecke
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.solidFilamentBuffer); gl.bufferData(gl.ARRAY_BUFFER, cornerFilaments, gl.STATIC_DRAW);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.solidGeometryBuffer); gl.bufferData(gl.ARRAY_BUFFER, geometry, gl.STATIC_DRAW);
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.solidIndexBuffer); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+      (this.strandBuffers || []).forEach(buffers => { gl.deleteBuffer(buffers.data); gl.deleteBuffer(buffers.progress); });
+      const strands = buildStrandInstances(model);
+      this.strandBuffers = strands.shapes.map(shape => { const data = gl.createBuffer(), progress = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, data); gl.bufferData(gl.ARRAY_BUFFER, shape.data, gl.STATIC_DRAW); return { data, progress, count: shape.count }; });
       const [groundMinX, groundMinY, groundMaxX, groundMaxY] = this.groundRect, groundZ = -0.03;
       gl.bindBuffer(gl.ARRAY_BUFFER, this.groundBuffer);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([groundMinX,groundMinY,groundZ,0,0,1, groundMaxX,groundMinY,groundZ,0,0,1, groundMaxX,groundMaxY,groundZ,0,0,1, groundMinX,groundMinY,groundZ,0,0,1, groundMaxX,groundMaxY,groundZ,0,0,1, groundMinX,groundMaxY,groundZ,0,0,1]), gl.STATIC_DRAW);
-      // Ansicht "Realistisch" (realistisch.js) zeichnet aus denselben Feldern; nur dann bleiben sie im Speicher
-      this.solidArrays = this.keepSolidArrays ? { geometry, indices, cornerFilaments } : null;
-      this.solidBuiltForModel = model; this.solidIndexCount = indexCount; this.sectionPointRefs = pointRefs; this.pointCount = pointCount; this.updateLineKindLegend();      // erst hier: die Legende zeigt sich nur, wenn es einen Körper gibt
+      // Ansicht "Realistisch" (realistisch.js) zeichnet aus denselben Feldern
+      this.strands = strands; this.lineKindsPresent = strands.lineKindsPresent; this.pointCount = strands.pointCount;
+      this.solidBuiltForModel = model; this.solidIndexCount = strands.shapes.reduce((sum, shape) => sum + shape.count, 0); this.updateLineKindLegend();      // erst hier: die Legende zeigt sich nur, wenn es einen Körper gibt
     }
-    // Fortschrittswert je Punkt, dann auf die vier Ecken jedes Querschnitts verteilen
+    // Fortschrittswert je Punkt (Schicht plus Anteil ihrer Dauer), dann anteilig an die Enden jeder Instanz
     const pointProgress = new Float32Array(this.pointCount); let pointIndex = 0;
     model.layers.forEach((layer, layerIndex) => { const duration = Math.max(this.layerDuration(layer), 0.001);
       layer.paths.forEach((path, pathIndex) => { const pointTimes = layer._pointTimes[pathIndex]; for (let j = 0; j < pointTimes.length; j++) pointProgress[pointIndex++] = layerIndex + Math.min(pointTimes[j]/duration, 0.9999); }); });
-    const sectionRefs = this.sectionPointRefs, cornerProgress = new Float32Array(sectionRefs.length*5), lastPointIndex = this.pointCount - 1;
-    for (let sectionIndex = 0; sectionIndex < sectionRefs.length; sectionIndex++) { const pointRef = sectionRefs[sectionIndex], lowerPoint = Math.max(0, Math.min(lastPointIndex, Math.floor(pointRef))), fraction = pointRef - lowerPoint;
-      const progress = fraction > 0 && lowerPoint < lastPointIndex ? pointProgress[lowerPoint] + (pointProgress[lowerPoint+1] - pointProgress[lowerPoint])*fraction : pointProgress[lowerPoint];     // zwischen zwei Punkten: anteilig
-      cornerProgress[sectionIndex*5] = cornerProgress[sectionIndex*5+1] = cornerProgress[sectionIndex*5+2] = cornerProgress[sectionIndex*5+3] = cornerProgress[sectionIndex*5+4] = progress; }
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.solidProgressBuffer); gl.bufferData(gl.ARRAY_BUFFER, cornerProgress, gl.DYNAMIC_DRAW);
-    this.solidCornerProgress = this.keepSolidArrays ? cornerProgress : null;
+    const lastPointIndex = this.pointCount - 1;
+    this.strands.shapes.forEach((shape, shapeIndex) => { const refs = shape.refs, progress = shape.progress;
+      for (let i = 0; i < refs.length; i++) { const pointRef = refs[i], lowerPoint = Math.max(0, Math.min(lastPointIndex, Math.floor(pointRef))), fraction = pointRef - lowerPoint;
+        progress[i] = fraction > 0 && lowerPoint < lastPointIndex ? pointProgress[lowerPoint] + (pointProgress[lowerPoint+1] - pointProgress[lowerPoint])*fraction : pointProgress[lowerPoint]; }
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.strandBuffers[shapeIndex].progress); gl.bufferData(gl.ARRAY_BUFFER, progress, gl.DYNAMIC_DRAW); });
+    this.strandProgressVersion = (this.strandProgressVersion || 0) + 1;
+  }
+  // Alle Bahnkörper zeichnen: je Form (Stück, Bogen, Ende) ein Aufruf mit allen Instanzen. Das Programm muss die
+  // Eingänge strandBase (0), strandA..D (1..4) und strandProgress (5) haben.
+  drawStrands() { const gl = this.gl, instancing = this.instancing;
+    this.strandBuffers.forEach((buffers, shape) => { if (!buffers.count) return; const mesh = this.strandMeshes[shape];
+      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vertexBuffer); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 12, 0); instancing.vertexAttribDivisorANGLE(0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffers.data);
+      for (let i = 0; i < 4; i++) { gl.enableVertexAttribArray(1 + i); gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, STRAND_FLOATS*4, i*16); instancing.vertexAttribDivisorANGLE(1 + i, 1); }
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffers.progress); gl.enableVertexAttribArray(5); gl.vertexAttribPointer(5, 2, gl.FLOAT, false, 8, 0); instancing.vertexAttribDivisorANGLE(5, 1);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indexBuffer); instancing.drawElementsInstancedANGLE(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_SHORT, 0, buffers.count); });
+    for (let i = 1; i <= 5; i++) { instancing.vertexAttribDivisorANGLE(i, 0); gl.disableVertexAttribArray(i); }      // die übrigen Zeichnungen erwarten wieder gewöhnliche Eingänge
   }
   // preview: null = nur das Gedruckte, "durchsichtig" = der Rest blass, "voll" = der Rest genau wie gedruckt (das fertige Teil)
   setSolidMode(enabled, preview, colourByLineKind, isRealistic) { this.isSolid = enabled && this.canDrawSolid; this.preview = preview || null; this.colourByLineKind = !!colourByLineKind;
     this.isRealistic = !!isRealistic && this.isSolid;
-    if (this.isRealistic !== !!this.keepSolidArrays) {      // die Felder der Bahnkörper nur behalten, solange "Realistisch" gewählt ist
-      this.keepSolidArrays = this.isRealistic; if (this.isRealistic) this.solidBuiltForModel = null; else this.solidArrays = this.solidCornerProgress = null; }
     if (this.isSolid) this.updateSolidGeometry(); this.updateLineKindLegend(); this.draw(); }
   // Legende der Ansicht "Linientyp": nur die Linientypen, die in diesem Druck vorkommen
   updateLineKindLegend() { const legend = this.canvas.parentElement && this.canvas.parentElement.querySelector(".kindLegend"); if (!legend) return;
@@ -1302,13 +1433,6 @@ class Viewer {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.nozzleBuffer); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
     if (withNormals) { gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 24, 12); } else gl.disableVertexAttribArray(2);
     gl.disableVertexAttribArray(1); gl.vertexAttrib1f(1, -1); gl.disableVertexAttribArray(3); gl.vertexAttrib1f(3, 0); }
-  bindSolidBuffers(withNormals) { const gl = this.gl;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.solidGeometryBuffer); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
-    if (withNormals) { gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 24, 12);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.colourByLineKind ? this.solidLineKindBuffer : this.solidFilamentBuffer); gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 1, gl.UNSIGNED_BYTE, false, 1, 0); }
-    else { gl.disableVertexAttribArray(2); gl.disableVertexAttribArray(3); }
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.solidProgressBuffer); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 4, 0);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.solidIndexBuffer); }
   draw() {
     const gl = this.gl, canvas = this.canvas; if (!gl || !this.layers) return;
     const distance = this.radius*2.7*this.zoom, center = this.center;
@@ -1341,10 +1465,10 @@ class Viewer {
     // lädt, oder wenn sie nicht zeichnen kann, bleibt es bei der Ansicht "Körper".
     if (this.realistic) {
       let isDrawn = false;
-      if (this.isRealistic && drawSolid && this.solidArrays) {
+      if (this.isRealistic && drawSolid && this.strands) {
         const layerNow = this.layers[Math.max(0, Math.min(layerCount - 1, Math.floor(this.estimatedProgress)))];
         try { isDrawn = this.realistic.render(this, { eyePosition, distance, bedOffsetZ, near: Math.max(distance - reachRadius, distance/40, 0.05), far: distance + reachRadius,
-                                                       glowSpan: this.nozzlePosition ? 12 / Math.max(this.layerDuration(layerNow), 0.5) : 0, detailLevel }); }      // Glut 12 s (sonst 6 s)
+                                                       glowSpan: this.nozzlePosition ? GLOW_SECONDS / Math.max(this.layerDuration(layerNow), 0.5) : 0, detailLevel }); }      // Glut wie in den anderen Ansichten
         catch (error) { console.error("Ansicht „Realistisch“ kann nicht zeichnen:", error); this.realistic.setShown(false); this.realistic = null; this.realisticFailed = true; return this.draw(); } }
       this.realistic.setShown(isDrawn); if (isDrawn) return; }
     let lightMatrix = null;
@@ -1362,10 +1486,11 @@ class Viewer {
       lightMatrix = Matrix.multiply(Matrix.orthographic(-shadowHalfSize, shadowHalfSize, -shadowHalfSize, shadowHalfSize, radius*0.5, radius*6), Matrix.lookAt([center[0]+lightDirection[0]*radius*3, center[1]+lightDirection[1]*radius*3, center[2]+lightDirection[2]*radius*3], center, [0, 0, 1]));
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFramebuffer); gl.viewport(0, 0, this.shadowMapSize, this.shadowMapSize);
       gl.clearColor(1, 1, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND);
-      gl.useProgram(this.depthProgram); gl.uniformMatrix4fv(this.depthUniforms.u_lightViewProjection, false, lightMatrix); gl.uniform1f(this.depthUniforms.u_estimatedProgress, drawLimit);
-      gl.uniform3f(this.depthUniforms.u_offset, 0, 0, bedOffsetZ);
-      this.bindSolidBuffers(false); gl.drawElements(gl.TRIANGLES, this.solidIndexCount, gl.UNSIGNED_INT, 0);
+      gl.useProgram(this.strandDepthProgram); gl.uniformMatrix4fv(this.strandDepthUniforms.u_lightViewProjection, false, lightMatrix); gl.uniform1f(this.strandDepthUniforms.u_estimatedProgress, drawLimit);
+      gl.uniform3f(this.strandDepthUniforms.u_offset, 0, 0, bedOffsetZ);
+      this.drawStrands();
       if (showNozzle) {
+        gl.useProgram(this.depthProgram); gl.uniformMatrix4fv(this.depthUniforms.u_lightViewProjection, false, lightMatrix); gl.uniform1f(this.depthUniforms.u_estimatedProgress, drawLimit);
         gl.uniform3f(this.depthUniforms.u_offset, this.nozzlePosition[0], this.nozzlePosition[1], this.nozzlePosition[2] + bedOffsetZ);
         this.bindNozzleBuffer(false); gl.drawArrays(gl.TRIANGLES, 0, this.nozzleVertexCount + this.strandVertexCount); gl.uniform3f(this.depthUniforms.u_offset, 0, 0, 0); }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -1381,26 +1506,30 @@ class Viewer {
     gl.uniform1f(this.lineUniforms.u_completedLayers, this.completedLayers); gl.uniform1f(this.lineUniforms.u_estimatedProgress, this.estimatedProgress); gl.uniform1f(this.lineUniforms.u_pointSize, 1); gl.uniform1f(this.lineUniforms.u_bedOffsetZ, bedOffsetZ);
     // Abkühlzeit des frisch Gedruckten: GLOW_SECONDS Sekunden, umgerechnet in den Anteil der laufenden Schicht. Glühen gibt es
     // nur, solange gedruckt wird (dann ist eine Düsenposition bekannt).
-    const GLOW_SECONDS = 6, currentLayer = this.layers[Math.max(0, Math.min(layerCount - 1, Math.floor(this.estimatedProgress)))];
+    const currentLayer = this.layers[Math.max(0, Math.min(layerCount - 1, Math.floor(this.estimatedProgress)))];
     const glowSpan = this.nozzlePosition ? GLOW_SECONDS / Math.max(this.layerDuration(currentLayer), 0.5) : 0;
     gl.uniform1f(this.lineUniforms.u_glowSpan, glowSpan);
     gl.uniform3fv(this.lineUniforms.u_palette, this.palette);
     this.bindLineBuffer(this.gridBuffer); gl.uniform1i(this.lineUniforms.u_drawMode, 1); gl.drawArrays(gl.LINES, 0, this.gridVertexCount);
     if (drawSolid) {
-      const uniforms = this.solidUniforms; gl.disable(gl.BLEND); gl.useProgram(this.solidProgram);
-      gl.uniformMatrix4fv(uniforms.u_viewProjection, false, viewProjection); gl.uniformMatrix4fv(uniforms.u_lightViewProjection, false, lightMatrix);
-      gl.uniform3fv(uniforms.u_palette, this.colourByLineKind ? this.lineKindPalette : this.palette); gl.disableVertexAttribArray(3); gl.vertexAttrib1f(3, 0); gl.uniform3f(uniforms.u_offset, 0, 0, bedOffsetZ);
-      gl.uniform3fv(uniforms.u_lightDirection, this.lightDirection); gl.uniform3fv(uniforms.u_eyePosition, eyePosition); gl.uniform1f(uniforms.u_shadowTexelSize, 1/this.shadowMapSize);
-      gl.uniform1f(uniforms.u_shadowBias, this.shadowBiasOverride || this.shadowMapBias || 0.0018); gl.uniform1f(uniforms.u_detailLevel, detailLevel);
-      gl.uniform1f(uniforms.u_completedLayers, this.completedLayers); gl.uniform1f(uniforms.u_estimatedProgress, this.estimatedProgress); gl.uniform1f(uniforms.u_drawLimit, drawLimit); gl.uniform1f(uniforms.u_glowSpan, this.colourByLineKind ? 0 : glowSpan);      // in der Ansicht "Linientyp" kein Nachglühen: Es würde die Typfarben überdecken
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.shadowMapTexture); gl.uniform1i(uniforms.u_shadowMap, 0);
+      gl.disable(gl.BLEND);
+      // dieselben Einstellungen für Boden und Düse (solidProgram) und für die Bahnkörper (strandSolidProgram)
+      const setSolidUniforms = uniforms => {
+        gl.uniformMatrix4fv(uniforms.u_viewProjection, false, viewProjection); gl.uniformMatrix4fv(uniforms.u_lightViewProjection, false, lightMatrix);
+        gl.uniform3fv(uniforms.u_palette, this.colourByLineKind ? this.lineKindPalette : this.palette); gl.uniform1f(uniforms.u_colourByLineKind, this.colourByLineKind ? 1 : 0); gl.uniform3f(uniforms.u_offset, 0, 0, bedOffsetZ);
+        gl.uniform3fv(uniforms.u_lightDirection, this.lightDirection); gl.uniform3fv(uniforms.u_eyePosition, eyePosition); gl.uniform1f(uniforms.u_shadowTexelSize, 1/this.shadowMapSize);
+        gl.uniform1f(uniforms.u_shadowBias, this.shadowBiasOverride || this.shadowMapBias || 0.0018); gl.uniform1f(uniforms.u_detailLevel, detailLevel);
+        gl.uniform1f(uniforms.u_completedLayers, this.completedLayers); gl.uniform1f(uniforms.u_estimatedProgress, this.estimatedProgress); gl.uniform1f(uniforms.u_drawLimit, drawLimit); gl.uniform1f(uniforms.u_glowSpan, this.colourByLineKind ? 0 : glowSpan);      // in der Ansicht "Linientyp" kein Nachglühen: Es würde die Typfarben überdecken
+        gl.uniform1i(uniforms.u_shadowMap, 0); };
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.shadowMapTexture);
+      // gedruckter Teil
+      gl.useProgram(this.strandSolidProgram); setSolidUniforms(this.strandSolidUniforms); gl.uniform1i(this.strandSolidUniforms.u_surfaceKind, 0); this.drawStrands();
       // Boden (empfängt den Schatten)
+      const uniforms = this.solidUniforms; gl.useProgram(this.solidProgram); setSolidUniforms(uniforms); gl.disableVertexAttribArray(3); gl.vertexAttrib1f(3, 0);
       gl.uniform1i(uniforms.u_surfaceKind, 1); gl.bindBuffer(gl.ARRAY_BUFFER, this.groundBuffer);
       gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
       gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 24, 12);
       gl.disableVertexAttribArray(1); gl.vertexAttrib1f(1, -1); gl.drawArrays(gl.TRIANGLES, 0, 6);
-      // gedruckter Teil
-      gl.uniform1i(uniforms.u_surfaceKind, 0); this.bindSolidBuffers(true); gl.drawElements(gl.TRIANGLES, this.solidIndexCount, gl.UNSIGNED_INT, 0);
       if (showNozzle) {      // Düse: Spitze an der vermuteten Position, wirft und empfängt Schatten
         gl.uniform1i(uniforms.u_surfaceKind, 2); gl.uniform3f(uniforms.u_offset, this.nozzlePosition[0], this.nozzlePosition[1], this.nozzlePosition[2] + bedOffsetZ); this.bindNozzleBuffer(true); gl.drawArrays(gl.TRIANGLES, 0, this.nozzleVertexCount);
         // Filamentfaden oben in der Düse, in der Farbe des Filaments, das an dieser Stelle gedruckt wird
@@ -1431,7 +1560,7 @@ function displaySettings() {
   if (mode === "solid+") { mode = "solid"; if (preview == null) preview = "1"; }
   if (mode === "lines" && preview == null) preview = "1";
   if (!DISPLAY_MODE_NAMES[mode]) mode = "solid";
-  return { mode, preview: preview === "1", previewKind: previewKind === "voll" ? "voll" : "durchsichtig" };
+  return { mode, preview: preview === "1", previewKind: previewKind === "voll" ? "voll" : "durchsichtig", cameraLook: localStorage.getItem("kamera_look") === "1", showReadout: localStorage.getItem("kamerawerte") === "1" };
 }
 function markDisplay() {
   const display = displaySettings();
@@ -1439,12 +1568,15 @@ function markDisplay() {
   document.querySelectorAll(".modeMenu").forEach(menu => {
     menu.querySelectorAll(".modeItem").forEach(item => item.classList.toggle("on", item.dataset.mode === display.mode));
     menu.querySelector(".previewToggle input").checked = display.preview;
-    menu.querySelectorAll(".previewKind button").forEach(button => { button.classList.toggle("on", button.dataset.kind === display.previewKind); button.disabled = !display.preview; }); });
+    menu.querySelectorAll(".previewKind button").forEach(button => { button.classList.toggle("on", button.dataset.kind === display.previewKind); button.disabled = !display.preview; });
+    menu.querySelector(".lookToggle").hidden = display.mode !== "real"; menu.querySelector(".lookToggle input").checked = display.cameraLook;
+    menu.querySelector(".readoutToggle").hidden = display.mode !== "real"; menu.querySelector(".readoutToggle input").checked = display.showReadout; });
 }
 function setDisplay(change) {
   const display = Object.assign(displaySettings(), change);
-  localStorage.setItem("ansicht", display.mode); localStorage.setItem("vorschau", display.preview ? "1" : "0"); localStorage.setItem("vorschau_art", display.previewKind);
+  localStorage.setItem("ansicht", display.mode); localStorage.setItem("vorschau", display.preview ? "1" : "0"); localStorage.setItem("vorschau_art", display.previewKind); localStorage.setItem("kamera_look", display.cameraLook ? "1" : "0"); localStorage.setItem("kamerawerte", display.showReadout ? "1" : "0");
   for (const printerId in views) { const viewer = views[printerId].viewer;
+    viewer.cameraLook = display.cameraLook; viewer.showReadout = display.showReadout;
     viewer.setSolidMode(display.mode !== "lines", display.preview ? display.previewKind : null, display.mode === "solidtypes", display.mode === "real");
     if (display.mode === "real") loadRealisticView(viewer);
     const printerElement = document.getElementById("p-" + printerId), note = printerElement && printerElement.querySelector(".v3note");

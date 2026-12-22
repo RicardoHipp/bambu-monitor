@@ -1933,7 +1933,8 @@ class Handler(BaseHTTPRequestHandler):
                 body = file.read()
             self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
-        elif path in STATIC_FILES:       # Ansicht "Realistisch": wird von der Seite erst bei Bedarf geholt
+        elif path in STATIC_FILES or re.fullmatch(r"/three-zusatz/[A-Za-z]+\.js", path) and os.path.isfile(os.path.join(BASE, "web", path[1:])):
+            # Ansicht "Realistisch" mit three.js und dessen Zusatzdateien: wird von der Seite erst bei Bedarf geholt
             with open(os.path.join(BASE, "web", path[1:]), "rb") as file:
                 body = file.read()
             self.send_response(200); self.send_header("Content-Type", "text/javascript; charset=utf-8")
